@@ -6,7 +6,7 @@ This is not a functioning exchange or a mainnet-ready release. A read-only QWAP 
 
 ## Run locally
 
-Use Node.js 22 and npm. Run `npm ci`, then `npm run dev`. The API binds to 127.0.0.1:3001. Set PORT through the process environment or `.env` to change it. `npm run dev` and `npm start` load `.env` when present; existing process environment variables take precedence. Never provide private keys.
+Use Node.js 22 and npm. Run `npm ci`, then `npm run dev`. The API defaults to 127.0.0.1:3001; HOST accepts an explicit bind IP. Set PORT through the process environment or `.env` to change it. `npm run dev` and `npm start` load `.env` when present; existing process environment variables take precedence. Never provide private keys.
 
 `npm run check` runs strict type checking, security-boundary tests and compilation. `npm start` runs the compiled API after a build. `npm run audit:dependencies` checks dependency advisories using the npm registry; it is not a code audit.
 
@@ -18,7 +18,7 @@ curl -X POST http://127.0.0.1:3001/v1/quotes \
   -d '{"chainId":19480,"tokenIn":"0x1111111111111111111111111111111111111111","tokenOut":"0x2222222222222222222222222222222222222222","amountIn":"1000000","slippageBps":50}'
 ```
 
-These addresses are examples, not verified tokens. Expected result: 503 NO_VERIFIED_LIQUIDITY_ADAPTERS. `/health/live` returns 200; `/health/ready` returns 503 unless the enabled adapter has recently returned a verified quote.
+These addresses are examples, not verified tokens. Expected result: 503 NO_VERIFIED_LIQUIDITY_ADAPTERS. `/health/live` returns 200; `/health/ready` reports cached background dependency checks, independently of quote traffic.
 
 ## Design and security
 
@@ -26,7 +26,7 @@ These addresses are examples, not verified tokens. Expected result: 503 NO_VERIF
 - [Threat model and actual mitigation status](docs/threat-model.md)
 - [Mainnet release gates](docs/mainnet-release.md)
 
-Current controls include bounded bodies, non-coercing validation, testnet chain restriction, uint256 amount limits, rate limiting, security headers and sanitized errors. Production ingress, distributed rate limiting, frontend security, mainnet execution review and contract audits remain future work. This workspace currently has no usable Git repository; branch protection and hosted CI must be configured when it is connected to one.
+Current controls include bounded bodies, non-coercing validation, testnet chain restriction, uint256 amount limits, rate limiting, security headers and sanitized errors. Redis-backed quotes, transaction observations, distributed request limits and shared RPC concurrency/rate budgets are available. Production ingress, monitoring, hosted CI, frontend security, mainnet execution review and contract audits still require deployment work. API and Solidity tests are included in version control; branch protection must be configured in the hosting service.
 
 ## Live testnet quotes
 
@@ -77,3 +77,9 @@ An experimental [swap executor](docs/swap-executor.md) now supports an explicit 
 Set `QMS_RPC_URL` and `QMS_CHAIN_ID` in the ignored `.env`. The example uses the public QMS RPC and chain `19480`; private provider URLs belong only in `.env` or deployment secrets. The server shares the configured RPC across all readers and checks its chain before listening. Other chain IDs are rejected because contract registries remain testnet-specific. When unset, settings default to the existing public testnet configuration. Deployment planning scripts also honor QMS_RPC_URL when provided in their process environment.
 
 Set `CORS_ORIGIN` to the exact frontend origin, for example `https://app.example.com` or `http://localhost:3000` (no trailing slash or path). Blank or unset disables cross-origin browser access. Only GET/POST and the Content-Type request header are allowed; cookie credentials are disabled. CORS does not authenticate requests or restrict non-browser clients.
+
+`QMS_EXPLORER_URL` configures the public HTTPS explorer base URL (default `https://testnet.qmsscan.io`). It is read by the shared network configuration and exposed as `QWAP.explorerUrl`; trailing slashes are removed.
+
+## Production-grade testnet deployment
+
+See [deployment operations](docs/operations.md) for Redis requirements, trusted proxies, health checks, shutdown, integration tests and remaining launch work.

@@ -17,9 +17,9 @@
     "test:fork": "npm run build && node scripts/test-qwap-fork.mjs",
     "test:contracts": "node scripts/prepare-amm-artifacts.mjs && forge test --root contracts",
     "test:cardinal-fork": "npm run build && node scripts/test-cardinal-fork.mjs",
-    "deployment:plan": "npm run build && node scripts/plan-testnet-deployment.mjs",
+    "deployment:plan": "npm run build && node --env-file-if-exists=.env scripts/plan-testnet-deployment.mjs",
     "test:deployment": "node --test scripts/deployment-plan.test.mjs scripts/verify-deployment.test.mjs",
-    "deployment:verify": "npm run build && node scripts/verify-testnet-deployment.mjs",
+    "deployment:verify": "npm run build && node --env-file-if-exists=.env scripts/verify-testnet-deployment.mjs",
     "test:deployment-local": "node scripts/test-deployment-local.mjs",
     "build:contracts": "node scripts/prepare-amm-artifacts.mjs && forge build --root contracts"
   },
@@ -28,6 +28,7 @@
     "@fastify/helmet": "13.2.0",
     "@fastify/rate-limit": "11.2.1",
     "fastify": "5.12.7",
+    "ioredis": "6.0.0",
     "viem": "2.57.13"
   },
   "devDependencies": {

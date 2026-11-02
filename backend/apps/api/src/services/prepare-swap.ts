@@ -1,10 +1,10 @@
-import { QWAP } from '../adapters/qwap-registry.js';
-import { createPublicClient, http, decodeFunctionData, decodeFunctionResult, encodeFunctionData, erc20Abi, getAddress, parseAbi, zeroAddress } from 'viem';
+import { createConfiguredClient } from '../config/network.js';
+import { decodeFunctionData, decodeFunctionResult, encodeFunctionData, erc20Abi, getAddress, parseAbi, zeroAddress } from 'viem';
 import type { Address, Hex, PublicClient } from 'viem';
 import { CHAIN_ID, MAX_UINT256 } from '../../../../packages/core/src/quote.js';
 import { QuoteError } from '../adapters/qwap.js';
 import type { QwapQuotes } from '../adapters/qwap.js';
-import { QuoteStore } from './quote-store.js';
+import type { QuoteRecord, QuoteRepository } from './quote-store.js';
 
 export const swapAbi = parseAbi(['function swapExactTokensForTokens(uint256 amountIn,uint256 amountOutMin,address[] path,address to,uint256 deadline) returns (uint256[] amounts)']);
 export const executorAbi = parseAbi(['function swap(address router,uint256 amountIn,uint256 minimumOut,address[] path,uint256 deadline) returns (uint256[] amounts)']);
@@ -17,7 +17,7 @@ export interface ExecutionReader {
   estimateGas(tx: UnsignedSwap, block: bigint): Promise<bigint>;
   blockHash(block: bigint): Promise<Hex | null>;
 }
-export function createExecutionReader(client: PublicClient = createPublicClient({ transport: http(QWAP.rpcUrl, { timeout: 8000, retryCount: 0 }), cacheTime: 0 })): ExecutionReader {
+export function createExecutionReader(client: PublicClient = createConfiguredClient()): ExecutionReader {
   return {
     chainId: () => client.getChainId(),
     balance: (address, owner, blockNumber) => client.readContract({ address, abi: erc20Abi, functionName: 'balanceOf', args: [owner], blockNumber }),
@@ -41,13 +41,13 @@ export const PREPARE_TIMEOUT_MS = 30_000;
 export const V2_NEXT_BLOCK_GAS_BUFFER = 50_000n;
 export class SwapPreparer {
   private active = 0;
-  constructor(private readonly store: QuoteStore, private readonly quotes: Pick<QwapQuotes, 'quote'>,
+  constructor(private readonly store: QuoteRepository, private readonly quotes: Pick<QwapQuotes, 'quote'>,
     private readonly rpc: ExecutionReader, private readonly now = Date.now) {}
   async prepare(quoteId: string, wallet: string) {
     let account: Address;
     try { account = getAddress(wallet); } catch { throw new QuoteError('INVALID_WALLET', 400); }
     if (account === zeroAddress) throw new QuoteError('INVALID_WALLET', 400);
-    const original = this.store.get(quoteId);
+    const original = await this.store.get(quoteId);
     if (this.active >= 2) throw new QuoteError('PREPARATION_CAPACITY_EXCEEDED');
     this.active++;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -61,7 +61,7 @@ export class SwapPreparer {
       throw new QuoteError('PREPARATION_UNAVAILABLE');
     } finally { clearTimeout(timer); }
   }
-  private async build(original: ReturnType<QuoteStore['get']>, account: Address, quoteId: string) {
+  private async build(original: QuoteRecord, account: Address, quoteId: string) {
     const started = this.now();
     const fresh = await this.quotes.quote(original.request, original.quote.venue);
     if (fresh.chainId !== CHAIN_ID || fresh.venue !== original.quote.venue || fresh.router !== original.quote.router ||

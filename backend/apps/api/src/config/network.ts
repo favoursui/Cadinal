@@ -1,4 +1,7 @@
 import { createPublicClient, http } from 'viem';
+import type { HttpTransport } from 'viem';
+import { RPC_TIMEOUT_MS } from '../services/rpc-budget.js';
+import type { RpcBudget } from '../services/rpc-budget.js';
 import { CHAIN_ID } from '../../../../packages/core/src/quote.js';
 
 export function readNetworkConfig(env: Record<string, string | undefined> = process.env) {
@@ -12,12 +15,23 @@ export function readNetworkConfig(env: Record<string, string | undefined> = proc
     if (!rpcUrl || /\s/.test(rpcUrl) || url.username || url.password || url.hash ||
       (url.protocol !== 'https:' && !(url.protocol === 'http:' && local))) throw new Error();
   } catch { throw new Error('INVALID_QMS_RPC_URL'); }
-  return { chainId: Number(chain), rpcUrl };
+  const explorerUrl = env.QMS_EXPLORER_URL ?? 'https://testnet.qmsscan.io';
+  try {
+    const url = new URL(explorerUrl);
+    if (/\s/.test(explorerUrl) || url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) throw new Error();
+  } catch { throw new Error('INVALID_QMS_EXPLORER_URL'); }
+  return { chainId: Number(chain), rpcUrl, explorerUrl: explorerUrl.replace(/\/+$/, '') };
 }
 
-export function createConfiguredClient(env: Record<string, string | undefined> = process.env) {
+export function createConfiguredClient(env: Record<string, string | undefined> = process.env, budget?: RpcBudget) {
   const { rpcUrl } = readNetworkConfig(env);
-  return createPublicClient({ transport: http(rpcUrl, { timeout: 8000, retryCount: 0, fetchOptions: { redirect: 'error' } }), cacheTime: 0 });
+  const transport: HttpTransport = parameters => {
+    const upstream = http(rpcUrl, { timeout: RPC_TIMEOUT_MS, retryCount: 0, batch: false, fetchOptions: { redirect: 'error' } })(parameters);
+    if (!budget) return upstream;
+    const request: typeof upstream.request = (args, options) => budget.run(() => upstream.request(args, options));
+    return { ...upstream, request };
+  };
+  return createPublicClient({ transport, cacheTime: 0 });
 }
 
 export async function verifyConfiguredChain(client: { getChainId(): Promise<number> }, expected: number) {

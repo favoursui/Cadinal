@@ -14,7 +14,7 @@ Use Next.js/TypeScript for the planned frontend, Node.js/Fastify/TypeScript for 
 2. Public API: validates bounded requests; never accepts private keys, arbitrary RPC URLs, caller-provided execution destinations or arbitrary calldata. It has no wallet signing capability. Origins are not authentication.
 3. Adapter and RPC layer: each adapter uses a reviewed chain-specific registry of factory/router addresses, ABI versions, code hashes and token policy. Verify RPC chain ID at startup. Bound concurrency, timeouts and retries. Attribute quotes to block number/hash and retrieval time. Do not combine stale snapshots silently.
 4. EVM execution: token and DEX contracts are external code. Atomic execution must enforce minimum output, deadline and recipient. API validation cannot replace these protections. The user signs exact amounts and the selected route.
-5. Operations: TLS ingress, restricted proxy trust, secrets management and deployment provenance are production requirements. Current API is loopback-only; process-local rate limiting is a development control.
+5. Operations: TLS ingress, restricted proxy trust, secrets management and deployment provenance are production requirements. HOST and TRUST_PROXY_CIDRS configure binding and explicit proxy trust. Redis provides shared request limits and short-lived state; NODE_ENV=production requires Redis.
 
 ## Quote and execution lifecycle (target)
 
@@ -33,7 +33,7 @@ Document admin powers, upgradeability, fee authority and withdrawal behavior bef
 ## Current API
 
 - GET /health/live: process liveness only.
-- GET /health/ready: 503 until an enabled adapter has recently returned a successful quote.
+- GET /health/ready: cached background RPC/identity and Redis checks; independent of user quote traffic.
 - POST /v1/quotes: strict testnet input validation; optional read-only QWAP direct and WQMS-mediated quotes. See qwap-integration.md for the implemented scope.
 
 QMS testnet chain ID is 19480. Verify published network details and actual RPC chain ID before integration. No mainnet chain ID is accepted. Slippage request policy is initially 0–500 basis points; this is a ceiling, not a recommended default. Unknown body properties, numeric amounts, zero addresses, identical token pairs and uint256 overflow are rejected.

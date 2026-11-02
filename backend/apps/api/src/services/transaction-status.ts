@@ -1,5 +1,5 @@
-import { QWAP } from '../adapters/qwap-registry.js';
-import { createPublicClient, http, BlockNotFoundError, TransactionNotFoundError, TransactionReceiptNotFoundError } from 'viem';
+import { createConfiguredClient } from '../config/network.js';
+import { BlockNotFoundError, TransactionNotFoundError, TransactionReceiptNotFoundError } from 'viem';
 import type { Hex, PublicClient } from 'viem';
 import { CHAIN_ID } from '../../../../packages/core/src/quote.js';
 import { QuoteError } from '../adapters/qwap.js';
@@ -14,7 +14,7 @@ export interface StatusReader {
   head(): Promise<{ number: bigint; timestamp: bigint }>;
   blockHash(number: bigint): Promise<Hex | null>;
 }
-export function createStatusReader(client: PublicClient = createPublicClient({ transport: http(QWAP.rpcUrl, { timeout: 8000, retryCount: 0 }), cacheTime: 0 })): StatusReader {
+export function createStatusReader(client: PublicClient = createConfiguredClient()): StatusReader {
   return {
     chainId: () => client.getChainId(),
     receipt: async hash => {
@@ -41,10 +41,14 @@ export const REQUIRED_CONFIRMATIONS = 3n;
 const HISTORY_TTL_MS = 30 * 60 * 1000;
 const hashPattern = /^0x[0-9a-fA-F]{64}$/;
 function hashEqual(a: string | null, b: string) { return a?.toLowerCase() === b.toLowerCase(); }
+export interface TransactionHistory {
+  get(hash: Hex): Promise<Inclusion | undefined>;
+  put(hash: Hex, inclusion: Inclusion, observedAt: number): Promise<void>;
+}
 export class TransactionTracker {
   private readonly history = new Map<Hex, { inclusion: Inclusion; observedAt: number }>();
   private readonly inFlight = new Map<Hex, Promise<Awaited<ReturnType<TransactionTracker['read']>>>>();
-  constructor(private readonly rpc: StatusReader, private readonly now = Date.now) {}
+  constructor(private readonly rpc: StatusReader, private readonly now = Date.now, private readonly sharedHistory?: TransactionHistory) {}
   async status(rawHash: string) {
     if (!hashPattern.test(rawHash)) throw new QuoteError('INVALID_TRANSACTION_HASH', 400);
     const hash = rawHash.toLowerCase() as Hex;
@@ -66,7 +70,7 @@ export class TransactionTracker {
   }
   private async read(hash: Hex) {
     for (const [key, item] of this.history) if (this.now() - item.observedAt >= HISTORY_TTL_MS) this.history.delete(key);
-    const previous = this.history.get(hash)?.inclusion;
+    const previous = this.sharedHistory ? await this.sharedHistory.get(hash) : this.history.get(hash)?.inclusion;
     if (await this.rpc.chainId() !== CHAIN_ID) throw new QuoteError('CHAIN_MISMATCH');
     const head = await this.rpc.head();
     const age = BigInt(Math.floor(this.now() / 1000)) - head.timestamp;
@@ -104,9 +108,12 @@ export class TransactionTracker {
     if (!hashEqual(lastHash, receipt.blockHash)) return orphan(receipt);
     const confirmations = latest.number - receipt.blockNumber + 1n;
     const reorgDetected = !!previous && (!hashEqual(previous.blockHash, receipt.blockHash) || previous.blockNumber !== receipt.blockNumber);
-    this.history.delete(hash);
-    if (this.history.size >= 1000) this.history.delete(this.history.keys().next().value!);
-    this.history.set(hash, { inclusion: { blockNumber: receipt.blockNumber, blockHash: receipt.blockHash }, observedAt: this.now() });
+    if (this.sharedHistory) await this.sharedHistory.put(hash, { blockNumber: receipt.blockNumber, blockHash: receipt.blockHash }, this.now());
+    else {
+      this.history.delete(hash);
+      if (this.history.size >= 1000) this.history.delete(this.history.keys().next().value!);
+      this.history.set(hash, { inclusion: { blockNumber: receipt.blockNumber, blockHash: receipt.blockHash }, observedAt: this.now() });
+    }
     return { ...base, observedAt: new Date(this.now()).toISOString(), headBlock: latest.number.toString(),
       status: receipt.status === 'reverted' ? 'reverted' : confirmations >= REQUIRED_CONFIRMATIONS ? 'confirmed' : 'confirming',
       confirmations: confirmations.toString(), blockNumber: receipt.blockNumber.toString(), blockHash: receipt.blockHash,

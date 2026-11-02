@@ -1,5 +1,5 @@
-import { QWAP } from './qwap-registry.js';
-import { createPublicClient, http, isAddress, keccak256, parseAbi, zeroAddress } from 'viem';
+import { createConfiguredClient } from '../config/network.js';
+import { isAddress, keccak256, parseAbi, zeroAddress } from 'viem';
 import type { Abi, Address, Hex, PublicClient } from 'viem';
 import { CHAIN_ID, MAX_UINT256, validateQuote } from '../../../../packages/core/src/quote.js';
 import type { QuoteRequest } from '../../../../packages/core/src/quote.js';
@@ -32,7 +32,7 @@ export interface QwapReader {
   read(address: Address, method: string, args: readonly unknown[], block: bigint): Promise<unknown>;
 }
 // Client injection is for local contract integration tests; HTTP users cannot set it.
-export function createQwapReader(client: PublicClient = createPublicClient({ transport: http(QWAP.rpcUrl, { timeout: 8000, retryCount: 0 }), cacheTime: 0 })): QwapReader {
+export function createQwapReader(client: PublicClient = createConfiguredClient()): QwapReader {
   return {
     chainId: () => client.getChainId(),
     block: async (number) => {

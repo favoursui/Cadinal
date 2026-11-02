@@ -1,3 +1,9 @@
+import { RedisRpcBudget } from './services/rpc-budget.js';
+import { readRuntimeConfig } from './config/runtime.js';
+import { parseCorsOrigin } from './config/cors.js';
+import { ReadinessMonitor } from './services/readiness.js';
+import { createRedis, RedisQuoteStore, RedisTransactionHistory } from './services/redis-state.js';
+import { QWAP } from './adapters/qwap-registry.js';
 import { createAdditionReader } from './services/prepare-addition.js';
 import { createConfiguredClient, readNetworkConfig, verifyConfiguredChain } from './config/network.js';
 import { createRemovalReader } from './services/prepare-removal.js';
@@ -24,23 +30,69 @@ async function start() {
   if (process.env.LIQUIDITY_PREPARATION_ENABLED === 'true' && process.env.QWAP_QUOTES_ENABLED !== 'true') {
     throw new Error('Liquidity preparation requires QWAP_QUOTES_ENABLED=true');
   }
+  const runtime = readRuntimeConfig();
+  const corsOrigin = process.env.CORS_ORIGIN ?? '';
+  parseCorsOrigin(corsOrigin);
   const network = readNetworkConfig();
-  const rpcClient = createConfiguredClient();
-  await verifyConfiguredChain(rpcClient, network.chainId);
+  const redis = runtime.redisUrl ? createRedis(runtime.redisUrl) : undefined;
+  const budget = redis ? new RedisRpcBudget(redis, runtime.redisPrefix, runtime.rpcLimits) : undefined;
+  const rpcClient = createConfiguredClient(process.env, budget);
   const quoteReader = createQwapReader(rpcClient);
   const qwap = new QwapQuotes(quoteReader);
-  const app = await buildApp({ logger: true, corsOrigin: process.env.CORS_ORIGIN ?? '',
-    ...(process.env.LIQUIDITY_PREPARATION_ENABLED === 'true' ? { removalExecution: createRemovalReader(rpcClient), additionExecution: createAdditionReader(rpcClient) } : {}),
-    tracker: new TransactionTracker(createStatusReader(rpcClient)),
-    ...(process.env.QWAP_QUOTES_ENABLED === 'true' ? { quotes: new VenueQuotes(quoteReader, [qwap]), pools: [qwap], wallets: [qwap] } : {}),
-    ...(process.env.SWAP_PREPARATION_ENABLED === 'true' ? { execution: createExecutionReader(rpcClient) } : {}),
+  const readiness = new ReadinessMonitor(async () => {
+    const checks = await Promise.allSettled([
+      (async () => {
+        await verifyConfiguredChain(rpcClient, network.chainId);
+        const block = await quoteReader.block();
+        const age = BigInt(Math.floor(Date.now() / 1000)) - block.timestamp;
+        if (age < -15n || age > 120n) throw new Error('STALE_RPC');
+        if (process.env.QWAP_QUOTES_ENABLED === 'true') {
+          const identities = [{ address: QWAP.router, codeHash: QWAP.routerHash },
+            { address: QWAP.factory, codeHash: QWAP.factoryHash }, ...QWAP.tokens];
+          const hashes = await Promise.allSettled(identities.map(async item => {
+            if (await quoteReader.codeHash(item.address, block.number) !== item.codeHash) throw new Error('IDENTITY_MISMATCH');
+          }));
+          if (hashes.some(result => result.status === 'rejected')) throw new Error('IDENTITY_MISMATCH');
+        }
+      })(),
+      redis ? redis.ping().then(result => { if (result !== 'PONG') throw new Error('REDIS_UNAVAILABLE'); }) : Promise.resolve(),
+    ]);
+    if (checks.some(result => result.status === 'rejected')) throw new Error('DEPENDENCIES_UNAVAILABLE');
   });
-  for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => { void app.close(); });
-  await app.listen({ port: Number(port), host: '127.0.0.1' });
+  try {
+    if (redis) await redis.connect();
+    await verifyConfiguredChain(rpcClient, network.chainId);
+    await readiness.start();
+    const app = await buildApp({ logger: true, corsOrigin, trustedProxies: runtime.trustedProxies,
+      readiness: () => readiness.status(),
+      ...(redis ? { redis, redisPrefix: runtime.redisPrefix, quoteStore: new RedisQuoteStore(redis, runtime.redisPrefix) } : {}),
+      ...(process.env.LIQUIDITY_PREPARATION_ENABLED === 'true' ? { removalExecution: createRemovalReader(rpcClient), additionExecution: createAdditionReader(rpcClient) } : {}),
+      tracker: new TransactionTracker(createStatusReader(rpcClient), Date.now, redis ? new RedisTransactionHistory(redis, runtime.redisPrefix) : undefined),
+      ...(process.env.QWAP_QUOTES_ENABLED === 'true' ? { quotes: new VenueQuotes(quoteReader, [qwap]), pools: [qwap], wallets: [qwap] } : {}),
+      ...(process.env.SWAP_PREPARATION_ENABLED === 'true' ? { execution: createExecutionReader(rpcClient) } : {}),
+    });
+    app.addHook('onClose', async () => { await readiness.close(); redis?.disconnect(); });
+    let closing = false;
+    const shutdown = () => {
+      if (closing) return;
+      closing = true;
+      readiness.stop();
+      const deadline = setTimeout(() => { redis?.disconnect(); process.exit(1); }, 15000);
+      deadline.unref();
+      void app.close().catch(() => { process.exitCode = 1; }).finally(() => { clearTimeout(deadline); });
+    };
+    for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, shutdown);
+    try { await app.listen({ port: Number(port), host: runtime.host }); }
+    catch (error) { await app.close(); throw error; }
+  } catch (error) {
+    readiness.stop();
+    redis?.disconnect();
+    throw error;
+  }
 
 }
 void start().catch(() => {
   // Provider exceptions may embed credentials; never print their URLs or causes.
-  console.error('API startup failed. Check PORT, CORS_ORIGIN, feature flags, QMS_RPC_URL and QMS_CHAIN_ID (supported: 19480).');
+  console.error('API startup failed. Check HOST, PORT, TRUST_PROXY_CIDRS, REDIS_URL, RPC budget settings, CORS_ORIGIN, feature flags, QMS_RPC_URL, QMS_EXPLORER_URL and QMS_CHAIN_ID (supported: 19480).');
   process.exitCode = 1;
 });

@@ -3,7 +3,12 @@ import type { QwapQuotes } from '../adapters/qwap.js';
 import { QuoteError } from '../adapters/qwap.js';
 import type { QuoteRequest } from '../../../../packages/core/src/quote.js';
 export type StoredQuote = Awaited<ReturnType<QwapQuotes['quote']>>;
-export class QuoteStore {
+export interface QuoteRecord { request: QuoteRequest; quote: StoredQuote }
+export interface QuoteRepository {
+  put(request: QuoteRequest, quote: StoredQuote): string | Promise<string>;
+  get(id: string): QuoteRecord | Promise<QuoteRecord>;
+}
+export class QuoteStore implements QuoteRepository {
   private readonly entries = new Map<string, { request: QuoteRequest; quote: StoredQuote }>();
   constructor(private readonly now = Date.now, private readonly capacity = 1000) {}
   put(request: QuoteRequest, quote: StoredQuote): string {

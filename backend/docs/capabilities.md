@@ -18,7 +18,7 @@ Each venue-aware operation contains `enabled` and `venues`. A disabled operation
 
 The `restrictions` object describes the currently implemented policies: unsigned transactions only; no backend signing/broadcasting, native-token operations, pool creation, or split routing; deposits require existing pools; no enforced minimum minted LP shares; quote ranking before gas; maximum slippage of 500 bps. This ceiling is not a recommended slippage default.
 
-`availability.basis` is `configuration`. An enabled capability is **not a successful RPC check, a live quote, a guarantee of available liquidity, or mainnet approval**. `/health/ready` still describes recent read-only quote success only, not readiness to execute every operation. Use each actual operation's response to handle unavailable liquidity, expiry, approval requirements and upstream errors.
+`availability.basis` is `configuration`. An enabled capability is **not a successful RPC check, a live quote, a guarantee of available liquidity, or mainnet approval**. `/health/ready` describes background RPC/contract-identity and Redis dependency checks, not a guarantee that an individual trade can execute. Use each actual operation's response to handle unavailable liquidity, expiry, approval requirements and upstream errors.
 
 Frontend flow: read capabilities, verify the expected chain, show controls only for supported operations, obtain tokens from `/v1/tokens`, and request actual quotes/pool state before wallet review. Configuration discovery never replaces independent validation of transaction destination, token amounts, spender, recipient, deadline and chain. The frontend is not implemented yet.
 

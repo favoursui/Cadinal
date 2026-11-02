@@ -8,7 +8,7 @@ Status: experimental, default off. No signing keys, transaction broadcasting, ma
 QWAP_QUOTES_ENABLED=true SWAP_PREPARATION_ENABLED=true npm run dev
 ```
 
-Environment files are templates, not automatically loaded. Both flags must be true. Only QMS testnet chain 19480 and the registry's three test tokens are supported. The token runtime hashes were pinned, but their source implementations have not been fully reviewed; successful simulation does not establish token safety. This is not a mainnet release.
+`npm run dev` and `npm start` load `.env`; existing process variables take precedence. Both flags must be true. Only QMS testnet chain 19480 and the registry's three test tokens are supported. The token runtime hashes were pinned, but their source implementations have not been fully reviewed; successful simulation does not establish token safety. This is not a mainnet release.
 
 ## Request flow
 
@@ -30,7 +30,7 @@ POST this body to `/v1/transactions/prepare`. No caller-selected router, recipie
 
 ## Operational limits
 
-The quote cache is process-local, bounded to 1,000 entries, and stores immutable copies under random UUIDs. Expired/evicted IDs and IDs from a previous process return 409; users must requote. It is not an authorization/session database. Multi-instance deployment needs shared state or explicit routing affinity before use.
+With REDIS_URL, quotes are shared across replicas under random UUIDs and expire in Redis at the quote deadline (at most 15 seconds); expiry is also checked on retrieval. Missing/expired IDs return 409. Storage outages fail closed. Without Redis, development uses a process-local 1,000-entry cache. Production mode requires Redis. This is not an authorization/session database.
 
 Preparation admits two concurrent computations per process, has a 30-second response budget, and allows 10 requests/minute per client IP. Outstanding work retains its capacity slot until it settles. RPC calls have bounded timeouts. A selected quote must be valid when preparation begins; a refreshed quote must remain valid when the result is returned. Client-disconnect cancellation, global quotas and shared rate limiting are not implemented.
 

@@ -16,10 +16,6 @@ secrets/
 *.p12
 *.pfx
 
-# Tests excluded at the project owner's request
-test/
-tests/
-
 # Test output and tool caches
 coverage/
 .nyc_output/

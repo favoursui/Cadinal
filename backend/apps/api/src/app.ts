@@ -14,10 +14,31 @@ import type { QwapQuotes } from './adapters/qwap.js';
 import type { QuoteSource } from './services/venue-quotes.js';
 import { QWAP } from './adapters/qwap-registry.js';
 import { QuoteStore } from './services/quote-store.js';
+import type { QuoteRepository } from './services/quote-store.js';
+import type { Redis } from 'ioredis';
 import { SwapPreparer } from './services/prepare-swap.js';
 import type { ExecutionReader } from './services/prepare-swap.js';
 import type { TransactionTracker } from './services/transaction-status.js';
-export async function buildApp(options: { corsOrigin?: string; logger?: boolean; rateLimitMax?: number; quotes?: QuoteSource; wallets?: readonly Pick<QwapQuotes, 'venueId' | 'walletToken'>[]; pools?: readonly Pick<QwapQuotes, 'venueId' | 'pool'>[]; execution?: ExecutionReader; removalExecution?: ExecutionReader; additionExecution?: ExecutionReader; tracker?: TransactionTracker; now?: () => number } = {}) {
+export interface AppOptions {
+  readiness?: () => boolean;
+  trustedProxies?: string[];
+  redis?: Redis;
+  redisPrefix?: string;
+  quoteStore?: QuoteRepository;
+  corsOrigin?: string;
+  logger?: boolean;
+  rateLimitMax?: number;
+  quotes?: QuoteSource;
+  wallets?: readonly Pick<QwapQuotes, 'venueId' | 'walletToken'>[];
+  pools?: readonly Pick<QwapQuotes, 'venueId' | 'pool'>[];
+  execution?: ExecutionReader;
+  removalExecution?: ExecutionReader;
+  additionExecution?: ExecutionReader;
+  tracker?: TransactionTracker;
+  now?: () => number;
+}
+
+export async function buildApp(options: AppOptions = {}) {
   const corsOrigin = parseCorsOrigin(options.corsOrigin);
   const wallets = new Map((options.wallets ?? []).map(adapter => [adapter.venueId, adapter]));
   if (wallets.size !== (options.wallets?.length ?? 0) || wallets.size > 4) throw new Error('Invalid wallet adapter registry');
@@ -26,7 +47,7 @@ export async function buildApp(options: { corsOrigin?: string; logger?: boolean;
   if (options.execution && !options.quotes) throw new Error('Transaction preparation requires quotes');
   const addition = options.additionExecution ? new AdditionPreparer(options.pools ?? [], options.additionExecution, options.now) : undefined;
   const removal = options.removalExecution ? new RemovalPreparer(options.pools ?? [], options.removalExecution, options.now) : undefined;
-  const store = new QuoteStore(options.now);
+  const store = options.quoteStore ?? new QuoteStore(options.now);
   const preparer = options.execution && options.quotes ? new SwapPreparer(store, options.quotes, options.execution, options.now) : undefined;
   // Configuration discovery must not perform RPC calls or imply live liquidity.
   const quoteVenues = options.quotes ? options.quotes.venueIds ? [...options.quotes.venueIds].sort() : null : [];
@@ -48,17 +69,17 @@ export async function buildApp(options: { corsOrigin?: string; logger?: boolean;
       liquidityAdditionRequiresExistingPool: true, liquidityMinimumEnforced: false,
       quoteRanking: 'output-before-gas', maxSlippageBps: 500,
     },
-    availability: { basis: 'configuration', readinessPath: '/health/ready', readinessScope: 'read-only-quotes' },
+    availability: { basis: 'configuration', readinessPath: '/health/ready', readinessScope: 'dependencies' },
   };
   const app = Fastify({
     logger: options.logger ? { redact: ['req.headers.authorization', 'req.headers.cookie'] } : false,
     logController: new LogController({ disableRequestLogging: true }),
-    trustProxy: false, bodyLimit: 4096,
-    requestTimeout: 10000, connectionTimeout: 10000,
+    trustProxy: options.trustedProxies?.length ? options.trustedProxies : false, bodyLimit: 4096,
+    requestTimeout: 10000, connectionTimeout: 45000,
     ajv: { customOptions: { removeAdditional: false, coerceTypes: false, useDefaults: false } },
   });
   await app.register(helmet);
-  await app.register(rateLimit, { max: options.rateLimitMax ?? 60, timeWindow: '1 minute' });
+  await app.register(rateLimit, { max: options.rateLimitMax ?? 60, timeWindow: '1 minute', ...(options.redis ? { redis: options.redis, nameSpace: `${options.redisPrefix ?? 'cardinal:qms-testnet:v1:'}rate:` } : {}), skipOnError: false });
   await app.register(cors, { origin: corsOrigin ?? false, methods: ['GET', 'POST'], allowedHeaders: ['Content-Type'], credentials: false, strictPreflight: true });
   app.addHook('onSend', async (_request, reply) => { reply.header('Cache-Control', 'no-store'); });
   app.setErrorHandler((error, request, reply) => {
@@ -67,11 +88,11 @@ export async function buildApp(options: { corsOrigin?: string; logger?: boolean;
     request.log.warn({ status, requestId: request.id }, 'Request failed');
     void reply.code(status).send({ error: status === 500 ? 'INTERNAL_ERROR' : 'REQUEST_REJECTED' });
   });
-  app.get('/health/live', async () => ({ status: 'ok', chainId: CHAIN_ID }));
+  app.get('/health/live', { config: { rateLimit: false } }, async () => ({ status: 'ok', chainId: CHAIN_ID }));
   app.get('/v1/capabilities', async () => capabilities);
-  app.get('/health/ready', async (_request, reply) => options.quotes?.ready()
-    ? { status: 'ok', scope: 'read-only-quotes' }
-    : reply.code(503).send({ status: 'not_ready', reason: options.quotes ? 'NO_RECENT_SUCCESSFUL_QUOTE' : 'NO_VERIFIED_LIQUIDITY_ADAPTERS' }));
+  app.get('/health/ready', { config: { rateLimit: false } }, async (_request, reply) => options.readiness?.()
+    ? { status: 'ok', scope: 'dependencies' }
+    : reply.code(503).send({ status: 'not_ready', reason: 'DEPENDENCIES_UNAVAILABLE' }));
   app.get('/v1/tokens', async () => ({ chainId: CHAIN_ID, tokens: QWAP.tokens.map(({ address, symbol, decimals }) => ({ address, symbol, decimals, testnet: true })) }));
   app.get<{ Params: { wallet: string; venue: string }; Querystring: { token: string } }>('/v1/wallets/:wallet/:venue', {
     config: { rateLimit: { max: 20, timeWindow: '1 minute' } },
@@ -131,7 +152,7 @@ export async function buildApp(options: { corsOrigin?: string; logger?: boolean;
       const result = options.quotes.compare
         ? await options.quotes.compare(request.body)
         : { quotes: [await options.quotes.quote(request.body)], coverage: { venues: ['qwap'], routeScope: 'direct-and-via-wqms', complete: true } };
-      const quotes = result.quotes.map((quote, index) => ({ ...quote, quoteId: store.put(request.body, quote), bestAvailablePrice: index === 0 }));
+      const quotes = await Promise.all(result.quotes.map(async (quote, index) => ({ ...quote, quoteId: await store.put(request.body, quote), bestAvailablePrice: index === 0 })));
       if (!quotes.length) return reply.code(503).send({ error: 'NO_AVAILABLE_QUOTES', ...result });
       return { quotes, coverage: result.coverage, ranking: 'output-before-gas' };
     } catch (error) {
