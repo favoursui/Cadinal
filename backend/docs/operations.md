@@ -47,4 +47,4 @@ Also run `npm run test:contracts` with the pinned compiler. Public-fork tests re
 
 ## Remaining release work
 
-Configure hosted CI and branch protection, deploy TLS ingress and the Redis service, verify shutdown under load, add metrics/alerts and incident procedures, and test provider outages and Redis recovery in the actual hosting environment. Public Cardinal contract deployment, fee-executor review/verification and registry enablement remain separate work. No mainnet release is implied by these changes.
+Enable and verify the included GitHub workflow and branch protection, deploy the Railway service and private Redis using [the hosting guide](railway.md), verify shutdown under load, add metrics/alerts and incident procedures, and test provider outages and Redis recovery in the actual hosting environment. Public Cardinal contract deployment, fee-executor review/verification and registry enablement remain separate work. No mainnet release is implied by these changes.

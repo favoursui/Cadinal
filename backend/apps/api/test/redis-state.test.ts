@@ -45,7 +45,10 @@ test('Redis: cross-instance preparation, expiry, shared rate limits, history and
     finally { a.disconnect(); b.disconnect(); }
   });
   const first = new RedisQuoteStore(a, prefix), second = new RedisQuoteStore(b, prefix);
-  const source = { quote: async () => ({ ...quote, quotedAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 15000).toISOString() }), ready: () => true };
+  const source = { quote: async () => {
+    const quotedAt = Date.now();
+    return { ...quote, quotedAt: new Date(quotedAt).toISOString(), expiresAt: new Date(quotedAt + 15000).toISOString() };
+  }, ready: () => true };
   const appA = await buildApp({ quoteStore: first, quotes: source });
   const appB = await buildApp({ quoteStore: second, quotes: source, execution: execution() });
   t.after(async () => { await appA.close(); await appB.close(); });

@@ -83,3 +83,7 @@ Set `CORS_ORIGIN` to the exact frontend origin, for example `https://app.example
 ## Production-grade testnet deployment
 
 See [deployment operations](docs/operations.md) for Redis requirements, trusted proxies, health checks, shutdown, integration tests and remaining launch work.
+
+## Railway deployment
+
+Use the [Railway setup guide](docs/railway.md). The repository includes a non-root production Dockerfile, Railway deployment/readiness configuration and a GitHub Actions workflow with Redis, API, contract and container checks. Actual service variables, proxy trust, monitoring and branch protection must be configured in the hosting accounts.
