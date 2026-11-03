@@ -109,6 +109,7 @@ export async function buildApp(options: AppOptions = {}) {
     if (!authorizedMetrics(request.headers.authorization, metricsToken)) return reply.code(401).send({ error: 'UNAUTHORIZED' });
     return reply.type(options.metrics!.registry.contentType).send(await options.metrics!.registry.metrics());
   });
+  app.get('/', async () => ({ message: 'you probably shouldnt be here.', status: 'OK' }));
   app.get('/health/live', { config: { rateLimit: false } }, async () => ({ status: 'ok', chainId: CHAIN_ID }));
   app.get('/v1/capabilities', async () => capabilities);
   app.get('/health/ready', { config: { rateLimit: false } }, async (_request, reply) => options.readiness?.()

@@ -7,9 +7,9 @@
     "node": ">=22 <23"
   },
   "scripts": {
-    "dev": "node --env-file-if-exists=.env --import tsx --watch apps/api/src/server.ts",
+    "dev": "node --env-file-if-exists=../.env --import tsx --watch apps/api/src/server.ts",
     "build": "tsc -p tsconfig.build.json",
-    "start": "node --env-file-if-exists=.env dist/apps/api/src/server.js",
+    "start": "node --env-file-if-exists=../.env dist/apps/api/src/server.js",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test apps/api/test/*.test.ts",
     "check": "npm run typecheck && npm test && npm run build && npm run test:deployment",
@@ -17,9 +17,9 @@
     "test:fork": "npm run build && node scripts/test-qwap-fork.mjs",
     "test:contracts": "node scripts/prepare-amm-artifacts.mjs && forge test --root contracts",
     "test:cardinal-fork": "npm run build && node scripts/test-cardinal-fork.mjs",
-    "deployment:plan": "npm run build && node --env-file-if-exists=.env scripts/plan-testnet-deployment.mjs",
+    "deployment:plan": "npm run build && node --env-file-if-exists=../.env scripts/plan-testnet-deployment.mjs",
     "test:deployment": "node --test scripts/deployment-plan.test.mjs scripts/verify-deployment.test.mjs",
-    "deployment:verify": "npm run build && node --env-file-if-exists=.env scripts/verify-testnet-deployment.mjs",
+    "deployment:verify": "npm run build && node --env-file-if-exists=../.env scripts/verify-testnet-deployment.mjs",
     "test:deployment-local": "node scripts/test-deployment-local.mjs",
     "build:contracts": "node scripts/prepare-amm-artifacts.mjs && forge build --root contracts",
     "test:alerts": "node scripts/test-alerts.mjs"

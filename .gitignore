@@ -27,10 +27,10 @@ playwright-report/
 .eslintcache
 
 # Foundry build and deployment artifacts
-contracts/out/
-contracts/cache/
-contracts/broadcast/
-contracts/artifacts/
+backend/contracts/out/
+backend/contracts/cache/
+backend/contracts/broadcast/
+backend/contracts/artifacts/
 
 # Local agent/editor configuration
 .agents/

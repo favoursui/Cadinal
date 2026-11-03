@@ -1,0 +1,21 @@
+# Allow only files needed to build the runtime. Never send local secrets to Docker.
+**
+!backend/
+!backend/package.json
+!backend/package-lock.json
+!backend/tsconfig.json
+!backend/tsconfig.build.json
+!backend/apps/
+!backend/apps/api/
+!backend/apps/api/src/
+!backend/apps/api/src/**
+!backend/packages/
+!backend/packages/**
+!backend/scripts/
+!backend/scripts/healthcheck.mjs
+!Dockerfile
+**/.env
+**/.env.*
+**/test/**
+**/tests/**
+**/node_modules/**

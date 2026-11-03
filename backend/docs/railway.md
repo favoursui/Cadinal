@@ -4,7 +4,7 @@ This prepares the production-mode API for QMS testnet. It does not deploy contra
 
 ## Service setup
 
-1. Connect the GitHub repository to a Railway service. Set **Root Directory** to `/backend` and **Config File** to `/backend/railway.json`. The config file path is repository-relative even when a root directory is set. Leave custom build/start command overrides empty so the Dockerfile controls both.
+1. Connect the GitHub repository to a Railway service. Set **Root Directory** to `/` (repository root) and **Config File** to `/backend/railway.json`. The config file path is repository-relative even when a root directory is set. Leave custom build/start command overrides empty so the Dockerfile controls both.
 2. Add a Redis service in the same Railway project/environment. Keep it private. In the API's variables, set `REDIS_URL=${{Redis.REDIS_URL}}` (adjust `Redis` to the actual case-sensitive service name). Use the private reference, not REDIS_PUBLIC_URL. Verify memory limits, `noeviction`, authentication and persistence before use; see operations.md.
 3. Set the variables below. Let Railway supply PORT; the API and probe use it. Do not copy `.env` into an image or upload it as source.
 4. Push the workflow and enable **Wait for CI** in Railway. Require the backend check on the deployment branch in GitHub. The workflow runs on pushes to `main`; change that branch in both systems if you deploy another branch.
@@ -43,7 +43,8 @@ The GitHub workflow is at the repository root: `.github/workflows/backend.yml`. 
 The container smoke test runs on Linux against local fixtures only:
 
 ```sh
-docker build -t cardinal-testnet .
+# Run from the backend directory; Dockerfile and build context are at the repository root.
+docker build -t cardinal-testnet ..
 TEST_REDIS_URL=redis://127.0.0.1:16379 node scripts/test-container.mjs cardinal-testnet
 ```
 

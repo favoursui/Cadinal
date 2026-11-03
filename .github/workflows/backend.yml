@@ -47,6 +47,6 @@ jobs:
       - run: npm run test:contracts
       - run: npm run audit:dependencies
       - name: Build production image
-        run: docker build --tag cardinal-ci .
+        run: docker build --tag cardinal-ci ..
       - name: Verify production container against localhost fixtures
         run: node scripts/test-container.mjs cardinal-ci

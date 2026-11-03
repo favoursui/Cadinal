@@ -2,11 +2,11 @@
 ARG NODE_IMAGE=node:22-bookworm-slim@sha256:4b150b48b4116e2a22f2c39cc27025fbf4f153e2078fd3b14d159fdb5c7279da
 FROM ${NODE_IMAGE} AS build
 WORKDIR /app
-COPY package.json package-lock.json ./
+COPY backend/package.json backend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
-COPY tsconfig.json tsconfig.build.json ./
-COPY apps/api/src ./apps/api/src
-COPY packages ./packages
+COPY backend/tsconfig.json backend/tsconfig.build.json ./
+COPY backend/apps/api/src ./apps/api/src
+COPY backend/packages ./packages
 RUN npm run build
 
 # Reuse the lockfile install and remove build-only dependencies without another download.
@@ -18,8 +18,8 @@ WORKDIR /app
 ENV NODE_ENV=production HOST=0.0.0.0
 COPY --from=production-dependencies /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
-COPY package.json ./package.json
-COPY scripts/healthcheck.mjs ./scripts/healthcheck.mjs
+COPY backend/package.json ./package.json
+COPY backend/scripts/healthcheck.mjs ./scripts/healthcheck.mjs
 USER node
 EXPOSE 3001
 STOPSIGNAL SIGTERM
