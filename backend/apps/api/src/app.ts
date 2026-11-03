@@ -1,3 +1,7 @@
+import { authorizedMetrics, readMetricsToken } from './services/metrics.js';
+import { createExplorerLinks } from './config/explorer-links.js';
+import type { Metrics } from './services/metrics.js';
+import type { FastifyRequest } from 'fastify';
 import { AdditionPreparer } from './services/prepare-addition.js';
 import type { AdditionRequest } from './services/prepare-addition.js';
 import { RemovalPreparer } from './services/prepare-removal.js';
@@ -20,6 +24,8 @@ import { SwapPreparer } from './services/prepare-swap.js';
 import type { ExecutionReader } from './services/prepare-swap.js';
 import type { TransactionTracker } from './services/transaction-status.js';
 export interface AppOptions {
+  metrics?: Metrics;
+  metricsToken?: string;
   readiness?: () => boolean;
   trustedProxies?: string[];
   redis?: Redis;
@@ -39,6 +45,8 @@ export interface AppOptions {
 }
 
 export async function buildApp(options: AppOptions = {}) {
+  const explorer = createExplorerLinks();
+  const metricsToken = readMetricsToken({ METRICS_TOKEN: options.metricsToken });
   const corsOrigin = parseCorsOrigin(options.corsOrigin);
   const wallets = new Map((options.wallets ?? []).map(adapter => [adapter.venueId, adapter]));
   if (wallets.size !== (options.wallets?.length ?? 0) || wallets.size > 4) throw new Error('Invalid wallet adapter registry');
@@ -53,7 +61,7 @@ export async function buildApp(options: AppOptions = {}) {
   const quoteVenues = options.quotes ? options.quotes.venueIds ? [...options.quotes.venueIds].sort() : null : [];
   const poolVenues = [...pools.keys()].sort();
   const capabilities = {
-    apiVersion: 'v1', chainId: CHAIN_ID, testnet: true,
+    apiVersion: 'v1', chainId: CHAIN_ID, testnet: true, explorerUrl: explorer.baseUrl,
     operations: {
       quotes: { enabled: !!options.quotes, venues: quoteVenues },
       swapPreparation: { enabled: !!preparer, venues: preparer ? quoteVenues : [] },
@@ -78,6 +86,15 @@ export async function buildApp(options: AppOptions = {}) {
     requestTimeout: 10000, connectionTimeout: 45000,
     ajv: { customOptions: { removeAdditional: false, coerceTypes: false, useDefaults: false } },
   });
+  if (options.metrics) {
+    const started = new WeakMap<FastifyRequest, number>();
+    app.addHook('onRequest', async request => { started.set(request, performance.now()); });
+    app.addHook('onResponse', async (request, reply) => {
+      const route = request.routeOptions.url ?? 'unmatched';
+      if (route === '/metrics' || route.startsWith('/health/')) return;
+      options.metrics!.http(request.method, route, reply.statusCode, (performance.now() - (started.get(request) ?? performance.now())) / 1000);
+    });
+  }
   await app.register(helmet);
   await app.register(rateLimit, { max: options.rateLimitMax ?? 60, timeWindow: '1 minute', ...(options.redis ? { redis: options.redis, nameSpace: `${options.redisPrefix ?? 'cardinal:qms-testnet:v1:'}rate:` } : {}), skipOnError: false });
   await app.register(cors, { origin: corsOrigin ?? false, methods: ['GET', 'POST'], allowedHeaders: ['Content-Type'], credentials: false, strictPreflight: true });
@@ -88,12 +105,16 @@ export async function buildApp(options: AppOptions = {}) {
     request.log.warn({ status, requestId: request.id }, 'Request failed');
     void reply.code(status).send({ error: status === 500 ? 'INTERNAL_ERROR' : 'REQUEST_REJECTED' });
   });
+  if (options.metrics && metricsToken) app.get('/metrics', { config: { rateLimit: false } }, async (request, reply) => {
+    if (!authorizedMetrics(request.headers.authorization, metricsToken)) return reply.code(401).send({ error: 'UNAUTHORIZED' });
+    return reply.type(options.metrics!.registry.contentType).send(await options.metrics!.registry.metrics());
+  });
   app.get('/health/live', { config: { rateLimit: false } }, async () => ({ status: 'ok', chainId: CHAIN_ID }));
   app.get('/v1/capabilities', async () => capabilities);
   app.get('/health/ready', { config: { rateLimit: false } }, async (_request, reply) => options.readiness?.()
     ? { status: 'ok', scope: 'dependencies' }
     : reply.code(503).send({ status: 'not_ready', reason: 'DEPENDENCIES_UNAVAILABLE' }));
-  app.get('/v1/tokens', async () => ({ chainId: CHAIN_ID, tokens: QWAP.tokens.map(({ address, symbol, decimals }) => ({ address, symbol, decimals, testnet: true })) }));
+  app.get('/v1/tokens', async () => ({ chainId: CHAIN_ID, tokens: QWAP.tokens.map(({ address, symbol, decimals }) => ({ address, symbol, decimals, testnet: true, explorerUrl: explorer.token(address) })) }));
   app.get<{ Params: { wallet: string; venue: string }; Querystring: { token: string } }>('/v1/wallets/:wallet/:venue', {
     config: { rateLimit: { max: 20, timeWindow: '1 minute' } },
     schema: {
@@ -224,7 +245,10 @@ export async function buildApp(options: AppOptions = {}) {
     } } },
   }, async (request, reply) => {
     if (!options.tracker) return reply.code(503).send({ error: 'TRANSACTION_TRACKING_DISABLED' });
-    try { return await options.tracker.status(request.params.hash); }
+    try {
+      const status = await options.tracker.status(request.params.hash);
+      return { ...status, explorerUrl: explorer.transaction(status.hash) };
+    }
     catch (error) {
       if (error instanceof QuoteError) return reply.code(error.status).send({ error: error.code });
       throw error;

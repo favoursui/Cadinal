@@ -1,3 +1,4 @@
+import type { Metrics } from '../services/metrics.js';
 import { createPublicClient, http } from 'viem';
 import type { HttpTransport } from 'viem';
 import { RPC_TIMEOUT_MS } from '../services/rpc-budget.js';
@@ -23,12 +24,15 @@ export function readNetworkConfig(env: Record<string, string | undefined> = proc
   return { chainId: Number(chain), rpcUrl, explorerUrl: explorerUrl.replace(/\/+$/, '') };
 }
 
-export function createConfiguredClient(env: Record<string, string | undefined> = process.env, budget?: RpcBudget) {
+export function createConfiguredClient(env: Record<string, string | undefined> = process.env, budget?: RpcBudget, metrics?: Metrics) {
   const { rpcUrl } = readNetworkConfig(env);
   const transport: HttpTransport = parameters => {
     const upstream = http(rpcUrl, { timeout: RPC_TIMEOUT_MS, retryCount: 0, batch: false, fetchOptions: { redirect: 'error' } })(parameters);
-    if (!budget) return upstream;
-    const request: typeof upstream.request = (args, options) => budget.run(() => upstream.request(args, options));
+    if (!budget && !metrics) return upstream;
+    const request = ((...args: Parameters<typeof upstream.request>) => {
+      const work = () => budget ? budget.run(() => upstream.request(...args)) : upstream.request(...args);
+      return metrics ? metrics.rpc(args[0].method, work) : work();
+    }) as typeof upstream.request;
     return { ...upstream, request };
   };
   return createPublicClient({ transport, cacheTime: 0 });

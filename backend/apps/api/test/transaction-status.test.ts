@@ -85,11 +85,18 @@ test('deduplicates concurrent polls and bounds unresolved work', async (t) => {
   t.mock.timers.tick(STATUS_TIMEOUT_MS+1); await assertions;
 });
 test('HTTP validates hash, returns noncacheable status and supports disabled state', async (t) => {
+  const previousExplorer = process.env.QMS_EXPLORER_URL;
+  process.env.QMS_EXPLORER_URL = 'https://explorer.example/network/';
+  t.after(() => { if (previousExplorer === undefined) delete process.env.QMS_EXPLORER_URL; else process.env.QMS_EXPLORER_URL = previousExplorer; });
   const app = await buildApp({ tracker: new TransactionTracker(reader(), () => now) }); t.after(() => app.close());
   const bad = await app.inject('/v1/transactions/invalid'); assert.equal(bad.statusCode, 400);
   const good = await app.inject(`/v1/transactions/${hash}`);
   assert.equal(good.statusCode, 200); assert.equal(good.json().status, 'confirming');
   assert.equal(good.headers['cache-control'], 'no-store');
+  assert.equal(good.json().explorerUrl, `https://explorer.example/network/tx/${hash}`);
+  assert.equal((await app.inject('/v1/capabilities')).json().explorerUrl, 'https://explorer.example/network');
+  const token = (await app.inject('/v1/tokens')).json().tokens[0];
+  assert.equal(token.explorerUrl, `https://explorer.example/network/token/${token.address}`);
   const disabled = await buildApp(); t.after(() => disabled.close());
   assert.equal((await disabled.inject(`/v1/transactions/${hash}`)).statusCode, 503);
 });

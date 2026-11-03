@@ -1,0 +1,179 @@
+rule_files:
+- alerts.yml
+evaluation_interval: 1m
+tests:
+- interval: 1m
+  input_series:
+  - series: up{job="cardinal-api",instance="api-1"}
+    values: '0x15'
+  alert_rule_test:
+  - eval_time: 0m
+    alertname: CardinalTargetDown
+    exp_alerts: []
+  - eval_time: 3m
+    alertname: CardinalTargetDown
+    exp_alerts:
+    - exp_labels:
+        job: cardinal-api
+        instance: api-1
+        severity: critical
+      exp_annotations:
+        summary: Cardinal metrics target is unreachable or unauthorized.
+- interval: 1m
+  input_series:
+  - series: cardinal_ready{job="cardinal-api",instance="api-1"}
+    values: '0x15'
+  alert_rule_test:
+  - eval_time: 0m
+    alertname: CardinalNotReady
+    exp_alerts: []
+  - eval_time: 3m
+    alertname: CardinalNotReady
+    exp_alerts:
+    - exp_labels:
+        job: cardinal-api
+        instance: api-1
+        severity: critical
+      exp_annotations:
+        summary: Cardinal dependency readiness is failing.
+- interval: 1m
+  input_series:
+  - series: cardinal_dependency_up{job="cardinal-api",instance="api-1",dependency="redis"}
+    values: '0x15'
+  alert_rule_test:
+  - eval_time: 0m
+    alertname: CardinalDependencyFailed
+    exp_alerts: []
+  - eval_time: 2m
+    alertname: CardinalDependencyFailed
+    exp_alerts:
+    - exp_labels:
+        job: cardinal-api
+        instance: api-1
+        dependency: redis
+        severity: critical
+      exp_annotations:
+        summary: A Cardinal RPC or Redis probe is failing.
+- interval: 1m
+  input_series:
+  - series: cardinal_dependency_checked_timestamp_seconds{job="cardinal-api",instance="api-1",dependency="redis"}
+    values: '0x15'
+  alert_rule_test:
+  - eval_time: 0m
+    alertname: CardinalDependencyProbeStale
+    exp_alerts: []
+  - eval_time: 3m
+    alertname: CardinalDependencyProbeStale
+    exp_alerts:
+    - exp_labels:
+        job: cardinal-api
+        instance: api-1
+        dependency: redis
+        severity: warning
+      exp_annotations:
+        summary: Cardinal dependency probes have stopped completing.
+- interval: 1m
+  input_series:
+  - series: cardinal_http_requests_total{job="cardinal-api",instance="api-1",method="GET",route="/v1/tokens",status="503"}
+    values: 0+6x15
+  - series: cardinal_http_requests_total{job="cardinal-api",instance="api-1",method="GET",route="/v1/tokens",status="200"}
+    values: 0+54x15
+  alert_rule_test:
+  - eval_time: 1m
+    alertname: CardinalHighApiErrorRate
+    exp_alerts: []
+  - eval_time: 8m
+    alertname: CardinalHighApiErrorRate
+    exp_alerts:
+    - exp_labels:
+        job: cardinal-api
+        instance: api-1
+        severity: critical
+      exp_annotations:
+        summary: Cardinal API server errors exceed five percent.
+- interval: 1m
+  input_series:
+  - series: cardinal_http_requests_total{job="cardinal-api",instance="api-1",method="POST",route="/v1/transactions/prepare",status="422"}
+    values: 0+100x15
+  alert_rule_test:
+  - eval_time: 12m
+    alertname: CardinalHighApiErrorRate
+    exp_alerts: []
+  - eval_time: 12m
+    alertname: CardinalPreparationFailures
+    exp_alerts: []
+- interval: 1m
+  input_series: []
+  alert_rule_test:
+  - eval_time: 6m
+    alertname: CardinalTargetsMissing
+    exp_alerts:
+    - exp_labels:
+        job: cardinal-api
+        severity: critical
+      exp_annotations:
+        summary: No Cardinal scrape targets are configured or reporting.
+- interval: 1m
+  input_series:
+  - series: cardinal_http_requests_total{job="cardinal-api",instance="api-1",route="/v1/liquidity/add/prepare",status="503"}
+    values: 0+4x15
+  alert_rule_test:
+  - eval_time: 12m
+    alertname: CardinalPreparationFailures
+    exp_alerts:
+    - exp_labels:
+        job: cardinal-api
+        instance: api-1
+        severity: warning
+      exp_annotations:
+        summary: Cardinal unsigned transaction preparation is repeatedly unavailable.
+- interval: 1m
+  input_series:
+  - series: cardinal_rpc_requests_total{job="cardinal-api",instance="api-1",method="eth_call",result="error"}
+    values: 0+10x15
+  - series: cardinal_rpc_requests_total{job="cardinal-api",instance="api-1",method="eth_call",result="success"}
+    values: 0+40x15
+  alert_rule_test:
+  - eval_time: 12m
+    alertname: CardinalRpcFailures
+    exp_alerts:
+    - exp_labels:
+        job: cardinal-api
+        instance: api-1
+        severity: warning
+      exp_annotations:
+        summary: Cardinal RPC or shared-budget errors exceed ten percent.
+- interval: 1m
+  input_series:
+  - series: cardinal_rpc_requests_total{job="cardinal-api",instance="api-1",method="eth_call",result="limited"}
+    values: 0+5x15
+  alert_rule_test:
+  - eval_time: 12m
+    alertname: CardinalRpcBudgetSaturated
+    exp_alerts:
+    - exp_labels:
+        job: cardinal-api
+        instance: api-1
+        severity: warning
+      exp_annotations:
+        summary: Cardinal RPC admission limits are repeatedly rejecting work.
+- interval: 1m
+  input_series:
+  - series: cardinal_http_duration_seconds_bucket{job="cardinal-api",instance="api-1",le="5"}
+    values: 0+0x20
+  - series: cardinal_http_duration_seconds_bucket{job="cardinal-api",instance="api-1",le="10"}
+    values: 0+60x20
+  - series: cardinal_http_duration_seconds_bucket{job="cardinal-api",instance="api-1",le="+Inf"}
+    values: 0+60x20
+  - series: cardinal_http_duration_seconds_count{job="cardinal-api",instance="api-1"}
+    values: 0+60x20
+  alert_rule_test:
+  - eval_time: 15m
+    alertname: CardinalHighApiLatency
+    exp_alerts:
+    - exp_labels:
+        job: cardinal-api
+        instance: api-1
+        severity: warning
+      exp_annotations:
+        summary: Cardinal API p95 latency exceeds five seconds.

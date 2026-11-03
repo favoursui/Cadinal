@@ -78,7 +78,7 @@ Set `QMS_RPC_URL` and `QMS_CHAIN_ID` in the ignored `.env`. The example uses the
 
 Set `CORS_ORIGIN` to the exact frontend origin, for example `https://app.example.com` or `http://localhost:3000` (no trailing slash or path). Blank or unset disables cross-origin browser access. Only GET/POST and the Content-Type request header are allowed; cookie credentials are disabled. CORS does not authenticate requests or restrict non-browser clients.
 
-`QMS_EXPLORER_URL` configures the public HTTPS explorer base URL (default `https://testnet.qmsscan.io`). It is read by the shared network configuration and exposed as `QWAP.explorerUrl`; trailing slashes are removed.
+`QMS_EXPLORER_URL` configures the public HTTPS explorer base URL (default `https://testnet.qmsscan.io`). It is read by the shared network configuration and exposed as `QWAP.explorerUrl`; trailing slashes are removed. `/v1/capabilities` returns this base as `explorerUrl`; `/v1/tokens` includes a token `explorerUrl`, and `/v1/transactions/:hash` includes a transaction `explorerUrl`. These links use the environment value captured at startup. `npm run dev` and `npm start` load `.env`; Railway supplies the same variable through service settings. Restart the API after changing it.
 
 ## Production-grade testnet deployment
 
@@ -87,3 +87,5 @@ See [deployment operations](docs/operations.md) for Redis requirements, trusted 
 ## Railway deployment
 
 Use the [Railway setup guide](docs/railway.md). The repository includes a non-root production Dockerfile, Railway deployment/readiness configuration and a GitHub Actions workflow with Redis, API, contract and container checks. Actual service variables, proxy trust, monitoring and branch protection must be configured in the hosting accounts.
+
+Monitoring includes a protected Prometheus endpoint and tested alert rules. See [monitoring setup and incident response](docs/monitoring.md); collector deployment and notification delivery remain pending.

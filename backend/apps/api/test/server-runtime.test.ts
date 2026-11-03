@@ -26,7 +26,7 @@ test('production server becomes ready without quotes and exits cleanly on SIGTER
   const marker = 'RPC_TEST_SECRET';
   const child = spawn(process.execPath, ['--import', 'tsx', 'apps/api/src/server.ts'], {
     env: { ...process.env, NODE_ENV: 'production', REDIS_URL: process.env.TEST_REDIS_URL!, HOST: '127.0.0.1', PORT: String(port),
-      TRUST_PROXY_CIDRS: '', REDIS_KEY_PREFIX: 'cardinal-runtime-test:', CORS_ORIGIN: '',
+      TRUST_PROXY_CIDRS: '', REDIS_KEY_PREFIX: 'cardinal-runtime-test:', CORS_ORIGIN: '', METRICS_TOKEN: 'runtime-test-metrics-token-0000000000',
       QMS_RPC_URL: `http://127.0.0.1:${(rpc.address() as AddressInfo).port}/${marker}`, QMS_CHAIN_ID: '19480',
       QMS_EXPLORER_URL: 'https://testnet.qmsscan.io', QWAP_QUOTES_ENABLED: 'false', SWAP_PREPARATION_ENABLED: 'false', LIQUIDITY_PREPARATION_ENABLED: 'false' },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -45,6 +45,14 @@ test('production server becomes ready without quotes and exits cleanly on SIGTER
     await delay(50);
   }
   assert.ok(ready, 'server must become ready independently of trading flags and quote traffic');
+  assert.equal((await fetch(`http://127.0.0.1:${port}/metrics`)).status, 401);
+  const scrape = await fetch(`http://127.0.0.1:${port}/metrics`, { headers: { authorization: 'Bearer runtime-test-metrics-token-0000000000' } });
+  assert.equal(scrape.status, 200);
+  const metrics = await scrape.text();
+  assert.match(metrics, /cardinal_ready 1/);
+  assert.match(metrics, /cardinal_dependency_up\{dependency="redis"\} 1/);
+  assert.match(metrics, /cardinal_dependency_up\{dependency="rpc"\} 1/);
+  assert.equal(metrics.includes(marker), false);
   child.kill('SIGTERM');
   const [code, signal] = await exited;
   assert.equal(code, 0); assert.equal(signal, null);

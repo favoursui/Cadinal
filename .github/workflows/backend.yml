@@ -43,6 +43,7 @@ jobs:
           version: v1.7.1
       - run: npm ci
       - run: npm run check
+      - run: npm run test:alerts
       - run: npm run test:contracts
       - run: npm run audit:dependencies
       - name: Build production image

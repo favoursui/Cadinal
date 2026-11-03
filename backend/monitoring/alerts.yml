@@ -1,0 +1,61 @@
+groups:
+  - name: cardinal-api
+    rules:
+      - alert: CardinalTargetDown
+        expr: up{job="cardinal-api"} == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations: {summary: 'Cardinal metrics target is unreachable or unauthorized.'}
+      - alert: CardinalTargetsMissing
+        expr: absent(up{job="cardinal-api"})
+        for: 5m
+        labels: {severity: critical}
+        annotations: {summary: 'No Cardinal scrape targets are configured or reporting.'}
+      - alert: CardinalNotReady
+        expr: cardinal_ready{job="cardinal-api"} == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations: {summary: 'Cardinal dependency readiness is failing.'}
+      - alert: CardinalDependencyFailed
+        expr: cardinal_dependency_up{job="cardinal-api"} == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations: {summary: 'A Cardinal RPC or Redis probe is failing.'}
+      - alert: CardinalDependencyProbeStale
+        expr: time() - cardinal_dependency_checked_timestamp_seconds{job="cardinal-api"} > 30
+        for: 1m
+        labels: {severity: warning}
+        annotations: {summary: 'Cardinal dependency probes have stopped completing.'}
+      - alert: CardinalHighApiErrorRate
+        expr: |
+          (sum by (job, instance) (rate(cardinal_http_requests_total{job="cardinal-api",status=~"5.."}[5m]))
+          / sum by (job, instance) (rate(cardinal_http_requests_total{job="cardinal-api"}[5m])) > 0.05)
+          and (sum by (job, instance) (increase(cardinal_http_requests_total{job="cardinal-api",status=~"5.."}[5m])) >= 5)
+        for: 5m
+        labels: {severity: critical}
+        annotations: {summary: 'Cardinal API server errors exceed five percent.'}
+      - alert: CardinalPreparationFailures
+        expr: sum by (job, instance) (increase(cardinal_http_requests_total{job="cardinal-api",route=~"/v1/(transactions|liquidity/(add|remove))/prepare",status=~"5.."}[5m])) >= 3
+        for: 2m
+        labels: {severity: warning}
+        annotations: {summary: 'Cardinal unsigned transaction preparation is repeatedly unavailable.'}
+      - alert: CardinalRpcFailures
+        expr: |
+          (sum by (job, instance) (rate(cardinal_rpc_requests_total{job="cardinal-api",result=~"error|coordination_error"}[5m]))
+          / sum by (job, instance) (rate(cardinal_rpc_requests_total{job="cardinal-api"}[5m])) > 0.10)
+          and (sum by (job, instance) (increase(cardinal_rpc_requests_total{job="cardinal-api",result=~"error|coordination_error"}[5m])) >= 5)
+        for: 3m
+        labels: {severity: warning}
+        annotations: {summary: 'Cardinal RPC or shared-budget errors exceed ten percent.'}
+      - alert: CardinalRpcBudgetSaturated
+        expr: sum by (job, instance) (rate(cardinal_rpc_requests_total{job="cardinal-api",result="limited"}[5m])) > 0
+        for: 5m
+        labels: {severity: warning}
+        annotations: {summary: 'Cardinal RPC admission limits are repeatedly rejecting work.'}
+      - alert: CardinalHighApiLatency
+        expr: |
+          (histogram_quantile(0.95, sum by (job, instance, le) (rate(cardinal_http_duration_seconds_bucket{job="cardinal-api"}[5m]))) > 5)
+          and (sum by (job, instance) (rate(cardinal_http_duration_seconds_count{job="cardinal-api"}[5m])) > 0.1)
+        for: 10m
+        labels: {severity: warning}
+        annotations: {summary: 'Cardinal API p95 latency exceeds five seconds.'}
