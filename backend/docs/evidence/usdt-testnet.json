@@ -1,0 +1,12 @@
+{
+  "chainId": 19480,
+  "address": "0x5D1386fC130143F92511bC2D18124D3E414ed429",
+  "name": "Tether USD",
+  "symbol": "USDT",
+  "decimals": 6,
+  "codeHash": "0x4a6af5d3e4f58b8b52a8f60157fcc64440c0b4856b89d195b60190a768dffe15",
+  "blockNumber": "275963",
+  "blockHash": "0x24847bc0fe88a5f0db8ed8e596a650037445bbfa37e4570dd5003293941a6986",
+  "verifiedAt": "2026-11-04T12:38:31.358Z",
+  "scope": "Read-only metadata and deployed runtime observation; not an audit or proof of redeemability."
+}

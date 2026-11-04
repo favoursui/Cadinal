@@ -1,0 +1,12 @@
+{
+  "chainId": 19480,
+  "address": "0x5eBfE302200a5b22E182a5C0D10444Fe44b2A678",
+  "name": "Wrapped Bitcoin",
+  "symbol": "WBTC",
+  "decimals": 8,
+  "codeHash": "0xf059c9f7db9f0f1556ae43cac1ce28ca45ba07170e0fad052a0d3b5253ff8c03",
+  "blockNumber": "275899",
+  "blockHash": "0x4ed9380ad0857d1d2154bac537bafe52a19a1898620f6aa36f1bd1a465cc6021",
+  "verifiedAt": "2026-11-04T12:26:42.028Z",
+  "scope": "Read-only metadata and deployed runtime observation; not an audit or proof of redeemability."
+}

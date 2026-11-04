@@ -55,3 +55,13 @@ Live API verification succeeded with HTTP 200 at block 234752 (hash `0x8d4f73bf3
 Use `node --use-env-proxy scripts/smoke-qwap.mjs --multi-hop` after building to compare USDC→WETH directly and via WQMS on testnet. No funds are moved.
 
 Multi-hop live verification returned HTTP 200 at block 234887 (`0x2bdef89602cb1a051141ab67c450824c1d97449678f4297380b0a1c4dbff0489`). The API checked two candidate paths; only USDC→WQMS→WETH was available. One test USDC yielded an indicative 448,033,905,486,527 WETH base units. Both pool identities and each intermediate router amount passed validation. The first live attempt timed out at chain-ID retrieval and returned 503; the retry succeeded. This is historical test evidence, not a current executable quote.
+
+
+## WBTC registry addition
+
+WBTC at `0x5eBfE302200a5b22E182a5C0D10444Fe44b2A678` is registered on QMS testnet with 8 decimals. Its name, symbol, decimals and deployed runtime were observed at a single block, whose hash was rechecked; see [WBTC evidence](evidence/wbtc-testnet.json). The registry pins the observed runtime hash. Token discovery, quoting, wallet reads and liquidity readers share this registry. Routes still require verified pool identities and sufficient liquidity; listing the token does not guarantee an available route. This is testnet metadata verification, not an audit or evidence of Bitcoin backing.
+
+
+## USDT registry addition
+
+USDT at `0x5D1386fC130143F92511bC2D18124D3E414ed429` is registered on QMS testnet as Tether USD with 6 decimals. The metadata and runtime hash were read at the block in [USDT evidence](evidence/usdt-testnet.json), then its block hash was rechecked. The runtime hash is pinned in the registry. Available routes still require verified pools and sufficient liquidity. This test asset listing does not establish issuer backing or redeemability.

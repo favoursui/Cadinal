@@ -127,7 +127,13 @@ test('HTTP endpoint exposes one real-adapter quote and no execution data', async
   const unsupported = await app.inject({ method: 'POST', url: '/v1/quotes', payload: { ...request, tokenIn: pair } });
   assert.equal(unsupported.statusCode, 422);
   const tokens = (await app.inject('/v1/tokens')).json();
-  assert.equal(tokens.tokens.length, 3);
+  assert.equal(tokens.tokens.length, 5);
+  const usdt = tokens.tokens.find((token: { symbol: string }) => token.symbol === 'USDT');
+  assert.equal(usdt.address, '0x5D1386fC130143F92511bC2D18124D3E414ed429');
+  assert.equal(usdt.decimals, 6);
+  const wbtc = tokens.tokens.find((token: { symbol: string }) => token.symbol === 'WBTC');
+  assert.equal(wbtc.address, '0x5eBfE302200a5b22E182a5C0D10444Fe44b2A678');
+  assert.equal(wbtc.decimals, 8);
   assert.equal(tokens.tokens[0].codeHash, undefined);
 });
 
@@ -439,4 +445,26 @@ test('executor identity, immutable fee and router/token allowlists must match co
     {...base,codeHash:async()=>undefined},
     ...['feeBps','treasury','routerCodeHashes','tokenCodeHashes'].map(method=>({...base,read:async(...args: Parameters<QwapReader['read']>)=>args[1]===method?undefined:base.read(...args)})),
   ]) await assert.rejects(new QwapQuotes(rpc,()=>time,{...QWAP_VENUE,executor:executorConfig}).quote(request));
+});
+
+
+for (const index of [3, 4] as const) test(`${QWAP.tokens[index].symbol} quotes preserve base units and enforce its pinned runtime`, async () => {
+  const token = QWAP.tokens[index];
+  const amount = 10n ** BigInt(token.decimals);
+  const reserveToken = 1_000n * amount;
+  const output = amount * 997n * reserve0 / (reserveToken * 1000n + amount * 997n);
+  const base = reader();
+  const tokenReader = reader({ read: async (...args) => {
+    if (args[1] === 'token1') return token.address;
+    if (args[1] === 'getReserves') return [reserve0, reserveToken, 100];
+    if (args[1] === 'getAmountsOut') return [amount, output];
+    return base.read(...args);
+  } });
+  const input = { ...request, tokenIn: token.address, amountIn: amount.toString() };
+  const quote = await new QwapQuotes(tokenReader, () => time).quote(input);
+  assert.equal(quote.amountIn, amount.toString());
+  assert.equal(quote.amountOut, output.toString());
+  assert.deepEqual(quote.path, [token.address, QWAP.tokens[0].address]);
+  const wrongCode = { ...tokenReader, codeHash: async (...args: Parameters<QwapReader['codeHash']>) => args[0] === token.address ? undefined : tokenReader.codeHash(...args) };
+  await assert.rejects(new QwapQuotes(wrongCode, () => time).quote(input), error => error instanceof QuoteError && error.code === 'CONTRACT_IDENTITY_MISMATCH');
 });

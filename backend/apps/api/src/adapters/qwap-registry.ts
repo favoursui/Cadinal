@@ -28,5 +28,17 @@ export const QWAP = {
       decimals: 18,
       codeHash: '0xf65bf38c6b28cc34a99a88a4a62763c6811aa0750e99d6eb829e79cf913dc830',
     },
+    {
+      address: '0x5eBfE302200a5b22E182a5C0D10444Fe44b2A678',
+      symbol: 'WBTC',
+      decimals: 8,
+      codeHash: '0xf059c9f7db9f0f1556ae43cac1ce28ca45ba07170e0fad052a0d3b5253ff8c03',
+    },
+    {
+      address: '0x5D1386fC130143F92511bC2D18124D3E414ed429',
+      symbol: 'USDT',
+      decimals: 6,
+      codeHash: '0x4a6af5d3e4f58b8b52a8f60157fcc64440c0b4856b89d195b60190a768dffe15',
+    },
   ],
 } as const;
