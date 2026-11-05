@@ -1,3 +1,4 @@
+import { createNativeReader } from './services/prepare-native.js';
 import { Metrics, readMetricsToken } from './services/metrics.js';
 import { RedisRpcBudget } from './services/rpc-budget.js';
 import { readRuntimeConfig } from './config/runtime.js';
@@ -73,7 +74,7 @@ async function start() {
       ...(process.env.LIQUIDITY_PREPARATION_ENABLED === 'true' ? { removalExecution: createRemovalReader(rpcClient), additionExecution: createAdditionReader(rpcClient) } : {}),
       tracker: new TransactionTracker(createStatusReader(rpcClient), Date.now, redis ? new RedisTransactionHistory(redis, runtime.redisPrefix) : undefined),
       ...(process.env.QWAP_QUOTES_ENABLED === 'true' ? { quotes: new VenueQuotes(quoteReader, [qwap]), pools: [qwap], wallets: [qwap] } : {}),
-      ...(process.env.SWAP_PREPARATION_ENABLED === 'true' ? { execution: createExecutionReader(rpcClient) } : {}),
+      ...(process.env.SWAP_PREPARATION_ENABLED === 'true' ? { execution: createExecutionReader(rpcClient), nativeExecution: createNativeReader(rpcClient) } : {}),
     });
     app.addHook('onClose', async () => { await readiness?.close(); redis?.disconnect(); });
     let closing = false;

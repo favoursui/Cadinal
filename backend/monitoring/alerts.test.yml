@@ -177,3 +177,18 @@ tests:
         severity: warning
       exp_annotations:
         summary: Cardinal API p95 latency exceeds five seconds.
+
+- interval: 1m
+  input_series:
+  - series: cardinal_http_requests_total{job="cardinal-api",instance="api-1",route="/v1/native/prepare",status="503"}
+    values: 0+4x15
+  alert_rule_test:
+  - eval_time: 12m
+    alertname: CardinalPreparationFailures
+    exp_alerts:
+    - exp_labels:
+        job: cardinal-api
+        instance: api-1
+        severity: warning
+      exp_annotations:
+        summary: Cardinal unsigned transaction preparation is repeatedly unavailable.

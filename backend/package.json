@@ -22,7 +22,8 @@
     "deployment:verify": "npm run build && node --env-file-if-exists=../.env scripts/verify-testnet-deployment.mjs",
     "test:deployment-local": "node scripts/test-deployment-local.mjs",
     "build:contracts": "node scripts/prepare-amm-artifacts.mjs && forge build --root contracts",
-    "test:alerts": "node scripts/test-alerts.mjs"
+    "test:alerts": "node scripts/test-alerts.mjs",
+    "test:native-fork": "npm run build && node scripts/test-native-fork.mjs"
   },
   "dependencies": {
     "@fastify/cors": "11.3.1",

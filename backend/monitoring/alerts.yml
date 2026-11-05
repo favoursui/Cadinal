@@ -35,7 +35,7 @@ groups:
         labels: {severity: critical}
         annotations: {summary: 'Cardinal API server errors exceed five percent.'}
       - alert: CardinalPreparationFailures
-        expr: sum by (job, instance) (increase(cardinal_http_requests_total{job="cardinal-api",route=~"/v1/(transactions|liquidity/(add|remove))/prepare",status=~"5.."}[5m])) >= 3
+        expr: sum by (job, instance) (increase(cardinal_http_requests_total{job="cardinal-api",route=~"/v1/(transactions|native|liquidity/(add|remove))/prepare",status=~"5.."}[5m])) >= 3
         for: 2m
         labels: {severity: warning}
         annotations: {summary: 'Cardinal unsigned transaction preparation is repeatedly unavailable.'}

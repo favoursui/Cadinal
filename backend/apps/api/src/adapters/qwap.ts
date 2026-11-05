@@ -1,8 +1,9 @@
 import { createConfiguredClient } from '../config/network.js';
 import { isAddress, keccak256, parseAbi, zeroAddress } from 'viem';
 import type { Abi, Address, Hex, PublicClient } from 'viem';
-import { CHAIN_ID, MAX_UINT256, validateQuote } from '../../../../packages/core/src/quote.js';
+import { CHAIN_ID, MAX_UINT256, validateQuote, isNativeQms, NATIVE_QMS_ADDRESS } from '../../../../packages/core/src/quote.js';
 import type { QuoteRequest } from '../../../../packages/core/src/quote.js';
+import { QWAP } from './qwap-registry.js';
 import { QWAP_VENUE } from './venue.js';
 import type { VenueConfig } from './venue.js';
 
@@ -27,6 +28,7 @@ const abi: Abi = parseAbi([
 export interface Snapshot { number: bigint; hash: Hex; timestamp: bigint }
 export interface QwapReader {
   chainId(): Promise<number>;
+  nativeBalance?(owner: Address, block: bigint): Promise<bigint>;
   block(number?: bigint): Promise<Snapshot>;
   codeHash(address: Address, block: bigint): Promise<Hex | undefined>;
   read(address: Address, method: string, args: readonly unknown[], block: bigint): Promise<unknown>;
@@ -35,6 +37,7 @@ export interface QwapReader {
 export function createQwapReader(client: PublicClient = createConfiguredClient()): QwapReader {
   return {
     chainId: () => client.getChainId(),
+    nativeBalance: (address, blockNumber) => client.getBalance({ address, blockNumber }),
     block: async (number) => {
       const block = await client.getBlock(number === undefined ? {} : { blockNumber: number });
       if (block.number === null || block.hash === null) throw new Error('Pending block');
@@ -87,8 +90,11 @@ export class QwapQuotes {
   async quote(request: QuoteRequest, venueId?: string, snapshot?: Snapshot) {
     if (venueId !== undefined && venueId !== this.config.id) throw new QuoteError('UNSUPPORTED_VENUE', 422);
     requireCondition(validateQuote(request), 'INVALID_QUOTE_REQUEST');
-    const input = this.config.tokens.find(t => same(t.address, request.tokenIn));
-    const output = this.config.tokens.find(t => same(t.address, request.tokenOut));
+    const nativeInput = isNativeQms(request.tokenIn), nativeOutput = isNativeQms(request.tokenOut);
+    if (nativeInput || nativeOutput) this.requireNativeSupport();
+    const input = this.config.tokens.find(t => same(t.address, nativeInput ? QWAP.tokens[0].address : request.tokenIn));
+    const output = this.config.tokens.find(t => same(t.address, nativeOutput ? QWAP.tokens[0].address : request.tokenOut));
+    if (input && output && same(input.address, output.address)) throw new QuoteError('USE_WRAP_PREPARATION', 422);
     if (!input || !output) throw new QuoteError('UNSUPPORTED_TOKEN', 422);
     if (this.active >= 4) throw new QuoteError('QUOTE_CAPACITY_EXCEEDED', 503);
     this.active++;
@@ -107,6 +113,10 @@ export class QwapQuotes {
       if (error instanceof QuoteError) throw error;
       throw new QuoteError('UPSTREAM_UNAVAILABLE');
     } finally { clearTimeout(timer); }
+  }
+  private requireNativeSupport() {
+    if (this.config.id !== 'qwap' || !same(this.config.router, QWAP.router) || this.config.routerHash !== QWAP.routerHash ||
+      !same(this.config.tokens[0]!.address, QWAP.tokens[0].address) || this.config.executor) throw new QuoteError('NATIVE_ROUTE_UNSUPPORTED', 422);
   }
   private async verifyIdentity(input: Address, output: Address, block: Snapshot) {
     const read = (address: Address, method: string) => this.rpc.read(address, method, [], block.number);
@@ -138,13 +148,15 @@ export class QwapQuotes {
       tokenHashes.every((hash, i) => hash === this.config.tokens.find(t => same(t.address, tokens[i]!))?.codeHash), 'EXECUTOR_CONFIG_MISMATCH');
   }
   async walletToken(tokenAddress: string, wallet: string) {
-    const token = this.config.tokens.find(t => same(t.address, tokenAddress));
+    const native = isNativeQms(tokenAddress);
+    if (native) this.requireNativeSupport();
+    const token = this.config.tokens.find(t => same(t.address, native ? QWAP.tokens[0].address : tokenAddress));
     if (!token) throw new QuoteError('UNSUPPORTED_TOKEN', 422);
     if (!isAddress(wallet) || same(wallet, zeroAddress)) throw new QuoteError('INVALID_WALLET', 400);
     if (this.active >= 4) throw new QuoteError('QUOTE_CAPACITY_EXCEEDED');
     this.active++;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const work = this.fetchWalletToken(token, wallet).finally(() => { this.active--; });
+    const work = this.fetchWalletToken(token, wallet, native).finally(() => { this.active--; });
     try {
       return await Promise.race([work, new Promise<never>((_resolve, reject) => {
         timer = setTimeout(() => reject(new QuoteError('WALLET_READ_TIMEOUT')), QUOTE_TIMEOUT_MS);
@@ -154,13 +166,25 @@ export class QwapQuotes {
       throw new QuoteError('UPSTREAM_UNAVAILABLE');
     } finally { clearTimeout(timer); }
   }
-  private async fetchWalletToken(token: VenueConfig['tokens'][number], wallet: Address) {
+  private async fetchWalletToken(token: VenueConfig['tokens'][number], wallet: Address, native = false) {
     const started = this.now();
     requireCondition(await this.rpc.chainId() === CHAIN_ID, 'CHAIN_MISMATCH');
     const block = await this.rpc.block();
     const age = BigInt(Math.floor(this.now() / 1000)) - block.timestamp;
     requireCondition(age >= -15n && age <= 120n, 'STALE_BLOCK');
     await this.verifyIdentity(token.address, token.address, block);
+    if (native) {
+      if (!this.rpc.nativeBalance) throw new QuoteError('NATIVE_BALANCE_UNAVAILABLE');
+      const balance = await this.rpc.nativeBalance(wallet, block.number);
+      requireCondition(uint(balance), 'INVALID_WALLET_STATE');
+      requireCondition((await this.rpc.block(block.number)).hash === block.hash, 'BLOCK_REORG');
+      requireCondition(this.now() - started < QUOTE_TIMEOUT_MS, 'WALLET_READ_TIMEOUT');
+      return { chainId: CHAIN_ID, venue: this.config.id, wallet,
+        token: { address: NATIVE_QMS_ADDRESS, symbol: 'QMS', decimals: 18, isNative: true },
+        spender: null, swapSpender: null, allowance: null, swapAllowance: null, approvalRequired: false,
+        balance: balance.toString(), gasToken: true,
+        blockNumber: block.number.toString(), blockHash: block.hash, observedAt: new Date(this.now()).toISOString() };
+    }
     await this.verifyExecutor(block, [token.address]);
     const swapSpender = this.config.executor?.address ?? this.config.router;
     const [balance, allowance, swapAllowance] = await settledGroup([
@@ -309,7 +333,7 @@ export class QwapQuotes {
     const quotedAt = this.now();
     return {
       venue: this.config.id, venueName: this.config.name, router: this.config.router, chainId: CHAIN_ID,
-      tokenIn: input.address, tokenOut: output.address,
+      tokenIn: isNativeQms(request.tokenIn) ? NATIVE_QMS_ADDRESS : input.address, tokenOut: isNativeQms(request.tokenOut) ? NATIVE_QMS_ADDRESS : output.address,
       ...(executor ? { cardinalFee: { executor: executor.address, codeHash: executor.codeHash, treasury: executor.treasury,
         bps: executor.feeBps, token: input.address, amount: fee.toString(), netAmountIn: amountIn.toString(), collection: 'input' as const } } : {}),
       amountIn: request.amountIn, amountOut: expected.toString(), minimumAmountOut: minimum.toString(),

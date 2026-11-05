@@ -1,16 +1,23 @@
 import { createConfiguredClient } from '../config/network.js';
 import { decodeFunctionData, decodeFunctionResult, encodeFunctionData, erc20Abi, getAddress, parseAbi, zeroAddress } from 'viem';
 import type { Address, Hex, PublicClient } from 'viem';
-import { CHAIN_ID, MAX_UINT256 } from '../../../../packages/core/src/quote.js';
+import { CHAIN_ID, MAX_UINT256, isNativeQms } from '../../../../packages/core/src/quote.js';
+import { QWAP } from '../adapters/qwap-registry.js';
 import { QuoteError } from '../adapters/qwap.js';
 import type { QwapQuotes } from '../adapters/qwap.js';
 import type { QuoteRecord, QuoteRepository } from './quote-store.js';
 
-export const swapAbi = parseAbi(['function swapExactTokensForTokens(uint256 amountIn,uint256 amountOutMin,address[] path,address to,uint256 deadline) returns (uint256[] amounts)']);
+export const swapAbi = parseAbi([
+  'function swapExactTokensForTokens(uint256 amountIn,uint256 amountOutMin,address[] path,address to,uint256 deadline) returns (uint256[] amounts)',
+  'function swapExactETHForTokens(uint256 amountOutMin,address[] path,address to,uint256 deadline) payable returns (uint256[] amounts)',
+  'function swapExactTokensForETH(uint256 amountIn,uint256 amountOutMin,address[] path,address to,uint256 deadline) returns (uint256[] amounts)',
+]);
 export const executorAbi = parseAbi(['function swap(address router,uint256 amountIn,uint256 minimumOut,address[] path,uint256 deadline) returns (uint256[] amounts)']);
 export interface UnsignedSwap { account: Address; to: Address; data: Hex; value: bigint }
 export interface ExecutionReader {
   chainId(): Promise<number>;
+  nativeBalance?(owner: Address, block: bigint): Promise<bigint>;
+  gasPrice?(): Promise<bigint>;
   balance(token: Address, owner: Address, block: bigint): Promise<bigint>;
   allowance(token: Address, owner: Address, spender: Address, block: bigint): Promise<bigint>;
   simulate(tx: UnsignedSwap, block: bigint): Promise<readonly bigint[]>;
@@ -20,11 +27,14 @@ export interface ExecutionReader {
 export function createExecutionReader(client: PublicClient = createConfiguredClient()): ExecutionReader {
   return {
     chainId: () => client.getChainId(),
+    nativeBalance: (address, blockNumber) => client.getBalance({ address, blockNumber }),
+    gasPrice: () => client.getGasPrice(),
     balance: (address, owner, blockNumber) => client.readContract({ address, abi: erc20Abi, functionName: 'balanceOf', args: [owner], blockNumber }),
     allowance: (address, owner, spender, blockNumber) => client.readContract({ address, abi: erc20Abi, functionName: 'allowance', args: [owner, spender], blockNumber }),
     simulate: async (tx, blockNumber) => {
       const result = await client.call({ ...tx, blockNumber });
       if (!result.data) throw new Error('Missing simulation result');
+      // All supported swap entrypoints return the same uint256[] ABI shape.
       return decodeFunctionResult({ abi: swapAbi, functionName: 'swapExactTokensForTokens', data: result.data });
     },
     estimateGas: (tx, blockNumber) => client.estimateGas({ ...tx, blockNumber }),
@@ -63,11 +73,17 @@ export class SwapPreparer {
   }
   private async build(original: QuoteRecord, account: Address, quoteId: string) {
     const started = this.now();
+    const nativeInput = isNativeQms(original.request.tokenIn), nativeOutput = isNativeQms(original.request.tokenOut);
+    const native = nativeInput || nativeOutput;
+    const pathToken = (address: string) => isNativeQms(address) ? QWAP.tokens[0].address : address;
     const fresh = await this.quotes.quote(original.request, original.quote.venue);
     if (fresh.chainId !== CHAIN_ID || fresh.venue !== original.quote.venue || fresh.router !== original.quote.router ||
       JSON.stringify(fresh.cardinalFee) !== JSON.stringify(original.quote.cardinalFee) ||
       !samePath(fresh.path, original.quote.path) || !samePath(fresh.pools, original.quote.pools)) {
       throw new QuoteError('ROUTE_CHANGED_REQUOTE', 409);
+    }
+    if (native && (nativeInput && nativeOutput || fresh.venue !== 'qwap' || fresh.router.toLowerCase() !== QWAP.router.toLowerCase() || fresh.cardinalFee || original.quote.cardinalFee)) {
+      throw new QuoteError('NATIVE_ROUTE_UNSUPPORTED', 422);
     }
     for (const quote of [original.quote, fresh]) {
       if (quote.chainId !== original.request.chainId ||
@@ -75,8 +91,8 @@ export class SwapPreparer {
         quote.tokenOut.toLowerCase() !== original.request.tokenOut.toLowerCase() ||
         quote.amountIn !== original.request.amountIn || quote.slippageBps !== original.request.slippageBps ||
         quote.path.length < 2 || quote.path.length > 3 || quote.pools.length !== quote.path.length - 1 ||
-        quote.path[0]?.toLowerCase() !== original.request.tokenIn.toLowerCase() ||
-        quote.path.at(-1)?.toLowerCase() !== original.request.tokenOut.toLowerCase() ||
+        quote.path[0]?.toLowerCase() !== pathToken(original.request.tokenIn).toLowerCase() ||
+        quote.path.at(-1)?.toLowerCase() !== pathToken(original.request.tokenOut).toLowerCase() ||
         ![quote.amountOut, quote.minimumAmountOut].every(value => /^[1-9][0-9]{0,77}$/.test(value) && BigInt(value) <= MAX_UINT256)) {
         throw new QuoteError('QUOTE_INTENT_MISMATCH', 409);
       }
@@ -102,9 +118,10 @@ export class SwapPreparer {
     }
     const block = BigInt(fresh.blockNumber);
     if (await this.rpc.chainId() !== CHAIN_ID) throw new QuoteError('CHAIN_MISMATCH');
+    if (native && (!this.rpc.nativeBalance || !this.rpc.gasPrice)) throw new QuoteError('NATIVE_EXECUTION_UNAVAILABLE');
     const values = await Promise.allSettled([
-      this.rpc.balance(getAddress(fresh.tokenIn), account, block),
-      this.rpc.allowance(getAddress(fresh.tokenIn), account, spender, block),
+      nativeInput ? this.rpc.nativeBalance!(account, block) : this.rpc.balance(getAddress(fresh.tokenIn), account, block),
+      nativeInput ? Promise.resolve(MAX_UINT256) : this.rpc.allowance(getAddress(fresh.tokenIn), account, spender, block),
     ]);
     const [balance, allowance] = values.map(value => {
       if (value.status === 'rejected') throw value.reason;
@@ -117,7 +134,7 @@ export class SwapPreparer {
         quoted > this.now() || this.now() >= expires || this.now() - started >= PREPARE_TIMEOUT_MS) throw new QuoteError('PREPARATION_EXPIRED', 409);
     };
     ensureFresh();
-    if (balance < amount) throw new QuoteError('INSUFFICIENT_TOKEN_BALANCE', 422);
+    if (balance < amount) throw new QuoteError(nativeInput ? 'INSUFFICIENT_NATIVE_BALANCE' : 'INSUFFICIENT_TOKEN_BALANCE', 422);
     if (allowance < amount) {
       if (await this.rpc.blockHash(block) !== fresh.blockHash) throw new QuoteError('BLOCK_REORG');
       ensureFresh();
@@ -130,18 +147,23 @@ export class SwapPreparer {
     }
     const deadline = BigInt(Math.floor(this.now() / 1000) + 120);
     const path = fresh.path.map(address => getAddress(address));
-    const tx: UnsignedSwap = { account, to: spender, value: 0n,
+    const tx: UnsignedSwap = { account, to: spender, value: nativeInput ? amount : 0n,
       data: fee
         ? encodeFunctionData({ abi: executorAbi, functionName: 'swap', args: [fresh.router, amount, minimum, path, deadline] })
-        : encodeFunctionData({ abi: swapAbi, functionName: 'swapExactTokensForTokens', args: [amount, minimum, path, account, deadline] }) };
+        : nativeInput
+          ? encodeFunctionData({ abi: swapAbi, functionName: 'swapExactETHForTokens', args: [minimum, path, account, deadline] })
+          : encodeFunctionData({ abi: swapAbi, functionName: nativeOutput ? 'swapExactTokensForETH' : 'swapExactTokensForTokens', args: [amount, minimum, path, account, deadline] }) };
     // Decode the exact payload, including the selected downstream router.
     if (fee) {
       const decoded = decodeFunctionData({ abi: executorAbi, data: tx.data });
       if (decoded.functionName !== 'swap' || decoded.args[0].toLowerCase() !== fresh.router.toLowerCase() || decoded.args[1] !== amount ||
         decoded.args[2] !== minimum || !samePath(decoded.args[3], original.quote.path) || decoded.args[4] !== deadline) throw new QuoteError('TRANSACTION_INTENT_MISMATCH');
+    } else if (nativeInput) {
+      const decoded = decodeFunctionData({ abi: swapAbi, data: tx.data });
+      if (decoded.functionName !== 'swapExactETHForTokens' || decoded.args[0] !== minimum || !samePath(decoded.args[1], original.quote.path) || decoded.args[2] !== account || decoded.args[3] !== deadline || tx.value !== amount) throw new QuoteError('TRANSACTION_INTENT_MISMATCH');
     } else {
       const decoded = decodeFunctionData({ abi: swapAbi, data: tx.data });
-      if (decoded.functionName !== 'swapExactTokensForTokens' || decoded.args[0] !== amount || decoded.args[1] !== minimum ||
+      if (decoded.functionName !== (nativeOutput ? 'swapExactTokensForETH' : 'swapExactTokensForTokens') || decoded.args[0] !== amount || decoded.args[1] !== minimum ||
         !samePath(decoded.args[2], original.quote.path) || decoded.args[3] !== account || decoded.args[4] !== deadline) throw new QuoteError('TRANSACTION_INTENT_MISMATCH');
     }
     let simulated: readonly bigint[];
@@ -156,6 +178,16 @@ export class SwapPreparer {
       simulated.at(-1) !== BigInt(fresh.amountOut) || simulated.at(-1)! < minimum || !isUint(gas) || gas === 0n || gas > 5_000_000n) {
       throw new QuoteError('INVALID_SIMULATION');
     }
+    const gasLimit = (gas * 120n + 99n) / 100n + V2_NEXT_BLOCK_GAS_BUFFER * BigInt(path.length - 1);
+    let nativeGas: { gasPrice: string; reserve: string } | undefined;
+    if (native) {
+      const results = await Promise.allSettled([this.rpc.nativeBalance!(account, block), this.rpc.gasPrice!()]);
+      const [available, price] = results.map(r => { if (r.status === 'rejected') throw r.reason; return r.value; });
+      if (available === undefined || price === undefined || !isUint(available) || !isUint(price) || price === 0n || price > MAX_UINT256 / 2n / gasLimit) throw new QuoteError('INVALID_GAS_STATE');
+      const gasPrice = price * 2n, reserve = gasLimit * gasPrice;
+      if (available < tx.value + reserve) throw new QuoteError('INSUFFICIENT_NATIVE_GAS', 422);
+      nativeGas = { gasPrice: gasPrice.toString(), reserve: reserve.toString() };
+    }
     if (await this.rpc.blockHash(block) !== fresh.blockHash) throw new QuoteError('BLOCK_REORG');
     ensureFresh();
     return { status: 'prepared' as const, quoteId, venue: fresh.venue, chainId: CHAIN_ID,
@@ -164,8 +196,9 @@ export class SwapPreparer {
       minimumAmountOut: minimum.toString(), path, pools: fresh.pools,
       deadline: deadline.toString(), expiresAt: fresh.expiresAt,
       simulation: { blockNumber: fresh.blockNumber, blockHash: fresh.blockHash, gasEstimate: gas.toString() },
+      ...(nativeGas ? { nativeGas: { ...nativeGas, symbol: 'QMS', recheckBeforeSigning: true } } : {}),
       gasPolicy: { marginBps: 2000, perHopBuffer: V2_NEXT_BLOCK_GAS_BUFFER.toString() },
-      transaction: { chainId: CHAIN_ID, from: account, to: tx.to, data: tx.data, value: '0', gas: ((gas * 120n + 99n) / 100n + V2_NEXT_BLOCK_GAS_BUFFER * BigInt(path.length - 1)).toString() },
+      transaction: { chainId: CHAIN_ID, from: account, to: tx.to, data: tx.data, value: tx.value.toString(), gas: gasLimit.toString(), ...(nativeGas ? { gasPrice: nativeGas.gasPrice } : {}) },
     };
   }
 }

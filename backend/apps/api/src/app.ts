@@ -1,3 +1,5 @@
+import { NativePreparer } from './services/prepare-native.js';
+import type { NativeReader, NativeRequest } from './services/prepare-native.js';
 import { authorizedMetrics, readMetricsToken } from './services/metrics.js';
 import { createExplorerLinks } from './config/explorer-links.js';
 import type { Metrics } from './services/metrics.js';
@@ -11,7 +13,7 @@ import helmet from '@fastify/helmet';
 import cors from '@fastify/cors';
 import { parseCorsOrigin } from './config/cors.js';
 import rateLimit from '@fastify/rate-limit';
-import { CHAIN_ID, validateQuote } from '../../../packages/core/src/quote.js';
+import { CHAIN_ID, validateQuote, NATIVE_QMS_ADDRESS } from '../../../packages/core/src/quote.js';
 import type { QuoteRequest } from '../../../packages/core/src/quote.js';
 import { QuoteError } from './adapters/qwap.js';
 import type { QwapQuotes } from './adapters/qwap.js';
@@ -38,6 +40,7 @@ export interface AppOptions {
   wallets?: readonly Pick<QwapQuotes, 'venueId' | 'walletToken'>[];
   pools?: readonly Pick<QwapQuotes, 'venueId' | 'pool'>[];
   execution?: ExecutionReader;
+  nativeExecution?: NativeReader;
   removalExecution?: ExecutionReader;
   additionExecution?: ExecutionReader;
   tracker?: TransactionTracker;
@@ -55,6 +58,7 @@ export async function buildApp(options: AppOptions = {}) {
   if (options.execution && !options.quotes) throw new Error('Transaction preparation requires quotes');
   const addition = options.additionExecution ? new AdditionPreparer(options.pools ?? [], options.additionExecution, options.now) : undefined;
   const removal = options.removalExecution ? new RemovalPreparer(options.pools ?? [], options.removalExecution, options.now) : undefined;
+  const nativePreparer = options.nativeExecution ? new NativePreparer(options.nativeExecution, options.now) : undefined;
   const store = options.quoteStore ?? new QuoteStore(options.now);
   const preparer = options.execution && options.quotes ? new SwapPreparer(store, options.quotes, options.execution, options.now) : undefined;
   // Configuration discovery must not perform RPC calls or imply live liquidity.
@@ -70,10 +74,11 @@ export async function buildApp(options: AppOptions = {}) {
       liquidityAddition: { enabled: !!addition, venues: addition ? poolVenues : [] },
       liquidityRemoval: { enabled: !!removal, venues: removal ? poolVenues : [] },
       transactionTracking: { enabled: !!options.tracker },
+      nativeWrapping: { enabled: !!nativePreparer, operations: ['wrap', 'unwrap'] },
     },
     restrictions: {
       unsignedTransactionsOnly: true, serverSigning: false, serverBroadcasting: false,
-      nativeTokenOperations: false, poolCreation: false, splitRouting: false,
+      nativeTokenOperations: !!nativePreparer || !!options.execution?.nativeBalance, nativeLiquidity: false, nativeFeeExecutor: false, poolCreation: false, splitRouting: false,
       liquidityAdditionRequiresExistingPool: true, liquidityMinimumEnforced: false,
       quoteRanking: 'output-before-gas', maxSlippageBps: 500,
     },
@@ -115,7 +120,7 @@ export async function buildApp(options: AppOptions = {}) {
   app.get('/health/ready', { config: { rateLimit: false } }, async (_request, reply) => options.readiness?.()
     ? { status: 'ok', scope: 'dependencies' }
     : reply.code(503).send({ status: 'not_ready', reason: 'DEPENDENCIES_UNAVAILABLE' }));
-  app.get('/v1/tokens', async () => ({ chainId: CHAIN_ID, tokens: QWAP.tokens.map(({ address, symbol, decimals }) => ({ address, symbol, decimals, testnet: true, explorerUrl: explorer.token(address) })) }));
+  app.get('/v1/tokens', async () => ({ chainId: CHAIN_ID, tokens: [...QWAP.tokens.map(({ address, symbol, decimals }) => ({ address, symbol, decimals, isNative: false, testnet: true, explorerUrl: explorer.token(address) })), { address: NATIVE_QMS_ADDRESS, symbol: 'QMS', decimals: 18, isNative: true, testnet: true, explorerUrl: explorer.baseUrl }] }));
   app.get<{ Params: { wallet: string; venue: string }; Querystring: { token: string } }>('/v1/wallets/:wallet/:venue', {
     config: { rateLimit: { max: 20, timeWindow: '1 minute' } },
     schema: {
@@ -154,6 +159,17 @@ export async function buildApp(options: AppOptions = {}) {
       if (error instanceof QuoteError) return reply.code(error.status).send({ error: error.code });
       throw error;
     }
+  });
+  app.post<{ Body: NativeRequest }>('/v1/native/prepare', {
+    config: { rateLimit: { max: 10, timeWindow: '1 minute' } },
+    schema: { body: { type: 'object', additionalProperties: false, required: ['chainId', 'operation', 'amount', 'wallet'], properties: {
+      chainId: { type: 'integer', const: CHAIN_ID }, operation: { type: 'string', enum: ['wrap', 'unwrap'] },
+      amount: { type: 'string', pattern: '^[1-9][0-9]{0,77}$' }, wallet: { type: 'string', pattern: '^0x[0-9a-fA-F]{40}$' },
+    } } },
+  }, async (request, reply) => {
+    if (!nativePreparer) return reply.code(503).send({ error: 'NATIVE_PREPARATION_DISABLED' });
+    try { return await nativePreparer.prepare(request.body); }
+    catch (error) { if (error instanceof QuoteError) return reply.code(error.status).send({ error: error.code }); throw error; }
   });
   app.post<{ Body: QuoteRequest }>('/v1/quotes', {
     schema: { body: {

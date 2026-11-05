@@ -127,7 +127,7 @@ test('HTTP endpoint exposes one real-adapter quote and no execution data', async
   const unsupported = await app.inject({ method: 'POST', url: '/v1/quotes', payload: { ...request, tokenIn: pair } });
   assert.equal(unsupported.statusCode, 422);
   const tokens = (await app.inject('/v1/tokens')).json();
-  assert.equal(tokens.tokens.length, 5);
+  assert.equal(tokens.tokens.length, 6);
   const usdt = tokens.tokens.find((token: { symbol: string }) => token.symbol === 'USDT');
   assert.equal(usdt.address, '0x5D1386fC130143F92511bC2D18124D3E414ed429');
   assert.equal(usdt.decimals, 6);
@@ -467,4 +467,25 @@ for (const index of [3, 4] as const) test(`${QWAP.tokens[index].symbol} quotes p
   assert.deepEqual(quote.path, [token.address, QWAP.tokens[0].address]);
   const wrongCode = { ...tokenReader, codeHash: async (...args: Parameters<QwapReader['codeHash']>) => args[0] === token.address ? undefined : tokenReader.codeHash(...args) };
   await assert.rejects(new QwapQuotes(wrongCode, () => time).quote(input), error => error instanceof QuoteError && error.code === 'CONTRACT_IDENTITY_MISMATCH');
+});
+
+test('native quotes preserve QMS intent and only use WQMS in pool paths', async () => {
+  const native = '0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE';
+  const output = await new QwapQuotes(reader(), () => time).quote({ ...request, tokenOut: native });
+  assert.equal(output.tokenOut, native); assert.equal(output.path.at(-1), QWAP.tokens[0].address);
+  const amount = 10n ** 18n;
+  const expectedOut = amount * 997n * reserve1 / (reserve0 * 1000n + amount * 997n);
+  const input = await new QwapQuotes(changedRead('getAmountsOut', [amount, expectedOut]), () => time).quote({ ...request, tokenIn: native, tokenOut: QWAP.tokens[1].address, amountIn: amount.toString() });
+  assert.equal(input.tokenIn, native); assert.equal(input.path[0], QWAP.tokens[0].address);
+  assert.equal(input.amountOut, expectedOut.toString());
+  await assert.rejects(new QwapQuotes(reader(), () => time).quote({ ...request, tokenIn: native }), error => error instanceof QuoteError && error.code === 'USE_WRAP_PREPARATION');
+});
+
+test('native wallet reads use eth_getBalance and return no ERC20 allowance', async () => {
+  const native = '0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE';
+  const wallet = '0x1111111111111111111111111111111111111111';
+  const rpc = reader({ nativeBalance: async (owner, number) => { assert.equal(owner, wallet); assert.equal(number, 42n); return 123n; } });
+  const result = await new QwapQuotes(rpc, () => time).walletToken(native, wallet);
+  assert.equal(result.balance, '123'); assert.equal(result.token.symbol, 'QMS');
+  assert.equal(result.allowance, null); assert.equal(result.spender, null); assert.equal(result.swapSpender, null);
 });

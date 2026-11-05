@@ -1,5 +1,8 @@
 import { getAddress, zeroAddress } from 'viem';
 export const CHAIN_ID = 19480;
+// API identifier only: native QMS has no ERC-20 contract or allowance.
+export const NATIVE_QMS_ADDRESS = '0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE' as const;
+export const isNativeQms = (address: string) => address.toLowerCase() === NATIVE_QMS_ADDRESS.toLowerCase();
 export const MAX_UINT256 = (1n << 256n) - 1n;
 export interface QuoteRequest {
   chainId: number;

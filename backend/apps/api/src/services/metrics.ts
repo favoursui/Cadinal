@@ -2,7 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { Registry, Counter, Histogram, Gauge, collectDefaultMetrics } from '@prometheus-io/client';
 
 const methods = new Set(['GET', 'POST', 'OPTIONS', 'HEAD']);
-const rpcMethods = new Set(['eth_chainId', 'eth_getBlockByNumber', 'eth_call', 'eth_estimateGas', 'eth_getCode', 'eth_getTransactionReceipt', 'eth_getTransactionByHash']);
+const rpcMethods = new Set(['eth_chainId', 'eth_getBalance', 'eth_gasPrice', 'eth_getBlockByNumber', 'eth_call', 'eth_estimateGas', 'eth_getCode', 'eth_getTransactionReceipt', 'eth_getTransactionByHash']);
 export function readMetricsToken(env: Record<string, string | undefined> = process.env) {
   const token = env.METRICS_TOKEN;
   if (!token) return undefined;
