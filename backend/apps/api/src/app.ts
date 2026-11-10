@@ -1,3 +1,4 @@
+import { registerWalletAuth, redisAuthStore } from './services/wallet-auth.js';
 import { NativePreparer } from './services/prepare-native.js';
 import type { NativeReader, NativeRequest } from './services/prepare-native.js';
 import { authorizedMetrics, readMetricsToken } from './services/metrics.js';
@@ -26,6 +27,7 @@ import { SwapPreparer } from './services/prepare-swap.js';
 import type { ExecutionReader } from './services/prepare-swap.js';
 import type { TransactionTracker } from './services/transaction-status.js';
 export interface AppOptions {
+  walletAuthEnabled?: boolean;
   metrics?: Metrics;
   metricsToken?: string;
   readiness?: () => boolean;
@@ -51,6 +53,7 @@ export async function buildApp(options: AppOptions = {}) {
   const explorer = createExplorerLinks();
   const metricsToken = readMetricsToken({ METRICS_TOKEN: options.metricsToken });
   const corsOrigin = parseCorsOrigin(options.corsOrigin);
+  if(options.walletAuthEnabled&&(!options.redis||!corsOrigin))throw new Error('AUTH_REQUIRES_REDIS_AND_ORIGIN');
   const wallets = new Map((options.wallets ?? []).map(adapter => [adapter.venueId, adapter]));
   if (wallets.size !== (options.wallets?.length ?? 0) || wallets.size > 4) throw new Error('Invalid wallet adapter registry');
   const pools = new Map((options.pools ?? []).map(adapter => [adapter.venueId, adapter]));
@@ -67,6 +70,7 @@ export async function buildApp(options: AppOptions = {}) {
   const capabilities = {
     apiVersion: 'v1', chainId: CHAIN_ID, testnet: true, explorerUrl: explorer.baseUrl,
     operations: {
+      walletSignIn: { enabled: !!options.walletAuthEnabled },
       quotes: { enabled: !!options.quotes, venues: quoteVenues },
       swapPreparation: { enabled: !!preparer, venues: preparer ? quoteVenues : [] },
       walletReads: { enabled: wallets.size > 0, venues: [...wallets.keys()].sort() },
@@ -110,6 +114,7 @@ export async function buildApp(options: AppOptions = {}) {
     request.log.warn({ status, requestId: request.id }, 'Request failed');
     void reply.code(status).send({ error: status === 500 ? 'INTERNAL_ERROR' : 'REQUEST_REJECTED' });
   });
+  if(options.walletAuthEnabled)registerWalletAuth(app,redisAuthStore(options.redis!),corsOrigin!,options.redisPrefix??'cardinal:qms-testnet:v1:',options.now);
   if (options.metrics && metricsToken) app.get('/metrics', { config: { rateLimit: false } }, async (request, reply) => {
     if (!authorizedMetrics(request.headers.authorization, metricsToken)) return reply.code(401).send({ error: 'UNAUTHORIZED' });
     return reply.type(options.metrics!.registry.contentType).send(await options.metrics!.registry.metrics());

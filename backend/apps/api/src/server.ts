@@ -15,6 +15,7 @@ import { createExecutionReader } from './services/prepare-swap.js';
 import { VenueQuotes } from './services/venue-quotes.js';
 import { createStatusReader, TransactionTracker } from './services/transaction-status.js';
 async function start() {
+  if(process.env.WALLET_AUTH_ENABLED!==undefined&&!['true','false'].includes(process.env.WALLET_AUTH_ENABLED))throw new Error('INVALID_WALLET_AUTH_ENABLED');
   const port = process.env.PORT ?? '3001';
   if (!/^[0-9]{1,5}$/.test(port) || Number(port) < 1 || Number(port) > 65535) throw new Error('Invalid PORT');
   if (process.env.QWAP_QUOTES_ENABLED !== undefined && !['true', 'false'].includes(process.env.QWAP_QUOTES_ENABLED)) {
@@ -68,7 +69,7 @@ async function start() {
     if (redis) await redis.connect();
     await verifyConfiguredChain(rpcClient, network.chainId);
     await readiness.start();
-    const app = await buildApp({ logger: true, metrics, ...(metricsToken ? { metricsToken } : {}), corsOrigin, trustedProxies: runtime.trustedProxies,
+    const app = await buildApp({ walletAuthEnabled: process.env.WALLET_AUTH_ENABLED === 'true', logger: true, metrics, ...(metricsToken ? { metricsToken } : {}), corsOrigin, trustedProxies: runtime.trustedProxies,
       readiness: () => readiness?.status() ?? false,
       ...(redis ? { redis, redisPrefix: runtime.redisPrefix, quoteStore: new RedisQuoteStore(redis, runtime.redisPrefix) } : {}),
       ...(process.env.LIQUIDITY_PREPARATION_ENABLED === 'true' ? { removalExecution: createRemovalReader(rpcClient), additionExecution: createAdditionReader(rpcClient) } : {}),

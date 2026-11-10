@@ -23,7 +23,8 @@
     "test:deployment-local": "node scripts/test-deployment-local.mjs",
     "build:contracts": "node scripts/prepare-amm-artifacts.mjs && forge build --root contracts",
     "test:alerts": "node scripts/test-alerts.mjs",
-    "test:native-fork": "npm run build && node scripts/test-native-fork.mjs"
+    "test:native-fork": "npm run build && node scripts/test-native-fork.mjs",
+    "test:auth": "node --import tsx --test scripts/wallet-auth.test.ts"
   },
   "dependencies": {
     "@fastify/cors": "11.3.1",
