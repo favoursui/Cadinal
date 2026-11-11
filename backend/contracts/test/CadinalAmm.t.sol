@@ -91,7 +91,7 @@ contract TestToken {
     }
 }
 
-abstract contract CardinalAmmFixture {
+abstract contract CadinalAmmFixture {
     Vm constant vm = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
     Factory factory;
     Router router;
@@ -124,7 +124,7 @@ abstract contract CardinalAmmFixture {
     }
 }
 
-contract CardinalAmmTest is CardinalAmmFixture {
+contract CadinalAmmTest is CadinalAmmFixture {
     function testCreationAndAddressDerivation() public view {
         require(router.factory() == address(factory) && router.WETH() == address(a), "ROUTER_CONFIG");
         require(factory.getPair(address(b), address(a)) == address(pair), "PAIR_ORDER");
@@ -287,7 +287,7 @@ contract LiquidityHandler {
     }
 }
 
-contract CardinalAmmInvariantTest is CardinalAmmFixture {
+contract CadinalAmmInvariantTest is CadinalAmmFixture {
     LiquidityHandler handler;
 
     function setUp() public override {

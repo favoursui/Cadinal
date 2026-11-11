@@ -334,7 +334,7 @@ export class QwapQuotes {
     return {
       venue: this.config.id, venueName: this.config.name, router: this.config.router, chainId: CHAIN_ID,
       tokenIn: isNativeQms(request.tokenIn) ? NATIVE_QMS_ADDRESS : input.address, tokenOut: isNativeQms(request.tokenOut) ? NATIVE_QMS_ADDRESS : output.address,
-      ...(executor ? { cardinalFee: { executor: executor.address, codeHash: executor.codeHash, treasury: executor.treasury,
+      ...(executor ? { cadinalFee: { executor: executor.address, codeHash: executor.codeHash, treasury: executor.treasury,
         bps: executor.feeBps, token: input.address, amount: fee.toString(), netAmountIn: amountIn.toString(), collection: 'input' as const } } : {}),
       amountIn: request.amountIn, amountOut: expected.toString(), minimumAmountOut: minimum.toString(),
       slippageBps: request.slippageBps, path: best.path,

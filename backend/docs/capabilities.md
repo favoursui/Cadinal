@@ -15,7 +15,7 @@ The response includes `apiVersion: "v1"`, `chainId: 19480`, `testnet: true`, and
 | `nativeWrapping` | Native preparer is configured | `operations: ["wrap", "unwrap"]`; no venue list |
 | `transactionTracking` | Tracker is configured | No venue list; chain-wide |
 
-Each venue-aware operation contains `enabled` and `venues`. A disabled operation has an empty venue list. A custom injected quote source that provides no venue metadata returns `venues: null`; clients must treat that as unknown, not as all venues supported. The built-in adapters and multi-venue service always provide their registered IDs. Lists are sorted, and quote/pool scopes remain independent. The public server registers QWAP alone; local test injection may register Cardinal without making it a public deployment.
+Each venue-aware operation contains `enabled` and `venues`. A disabled operation has an empty venue list. A custom injected quote source that provides no venue metadata returns `venues: null`; clients must treat that as unknown, not as all venues supported. The built-in adapters and multi-venue service always provide their registered IDs. Lists are sorted, and quote/pool scopes remain independent. The public server registers QWAP alone; local test injection may register Cadinal without making it a public deployment.
 
 The `restrictions` object describes the currently implemented policies: unsigned transactions only; no backend signing/broadcasting, native liquidity, native fee-executor routes, pool creation, or split routing; deposits require existing pools; no enforced minimum minted LP shares; quote ranking before gas; maximum slippage of 500 bps. This ceiling is not a recommended slippage default.
 

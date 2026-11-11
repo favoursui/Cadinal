@@ -15,5 +15,5 @@ export const QWAP_VENUE: VenueConfig = {
   id: 'qwap', name: 'QWAP', wrappedGetter: 'WQMS',
   router: QWAP.router, factory: QWAP.factory, routerHash: QWAP.routerHash, factoryHash: QWAP.factoryHash, tokens: QWAP.tokens,
 };
-// Cardinal config is injected only by local-fork tests until a public deployment
+// Cadinal config is injected only by local-fork tests until a public deployment
 // is independently verified. No environment/HTTP contract-address overrides.

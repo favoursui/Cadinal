@@ -105,7 +105,7 @@ export async function buildApp(options: AppOptions = {}) {
     });
   }
   await app.register(helmet);
-  await app.register(rateLimit, { max: options.rateLimitMax ?? 60, timeWindow: '1 minute', ...(options.redis ? { redis: options.redis, nameSpace: `${options.redisPrefix ?? 'cardinal:qms-testnet:v1:'}rate:` } : {}), skipOnError: false });
+  await app.register(rateLimit, { max: options.rateLimitMax ?? 60, timeWindow: '1 minute', ...(options.redis ? { redis: options.redis, nameSpace: `${options.redisPrefix ?? 'cadinal:qms-testnet:v1:'}rate:` } : {}), skipOnError: false });
   await app.register(cors, { origin: corsOrigin ?? false, methods: ['GET', 'POST'], allowedHeaders: ['Content-Type'], credentials: false, strictPreflight: true });
   app.addHook('onSend', async (_request, reply) => { reply.header('Cache-Control', 'no-store'); });
   app.setErrorHandler((error, request, reply) => {
@@ -114,7 +114,7 @@ export async function buildApp(options: AppOptions = {}) {
     request.log.warn({ status, requestId: request.id }, 'Request failed');
     void reply.code(status).send({ error: status === 500 ? 'INTERNAL_ERROR' : 'REQUEST_REJECTED' });
   });
-  if(options.walletAuthEnabled)registerWalletAuth(app,redisAuthStore(options.redis!),corsOrigin!,options.redisPrefix??'cardinal:qms-testnet:v1:',options.now);
+  if(options.walletAuthEnabled)registerWalletAuth(app,redisAuthStore(options.redis!),corsOrigin!,options.redisPrefix??'cadinal:qms-testnet:v1:',options.now);
   if (options.metrics && metricsToken) app.get('/metrics', { config: { rateLimit: false } }, async (request, reply) => {
     if (!authorizedMetrics(request.headers.authorization, metricsToken)) return reply.code(401).send({ error: 'UNAUTHORIZED' });
     return reply.type(options.metrics!.registry.contentType).send(await options.metrics!.registry.metrics());

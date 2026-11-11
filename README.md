@@ -1,8 +1,8 @@
-# Cardinal Exchange
+# Cadinal Exchange
 
 Development foundation for a QMS DEX and exchange-by-exchange swap aggregator. TypeScript/Node.js API; planned Next.js frontend and Solidity/Foundry contracts.
 
-This is not a functioning exchange or a mainnet-ready release. A read-only QWAP quote adapter (direct and via WQMS) is available, disabled by default. Unsigned testnet swap preparation is available behind a separate flag. Cardinal pools exist only in the local fork harness; signing/broadcast endpoints do not exist. Unavailable or invalid sources fail closed.
+This is not a functioning exchange or a mainnet-ready release. A read-only QWAP quote adapter (direct and via WQMS) is available, disabled by default. Unsigned testnet swap preparation is available behind a separate flag. Cadinal pools exist only in the local fork harness; signing/broadcast endpoints do not exist. Unavailable or invalid sources fail closed.
 
 ## Run locally
 
@@ -44,13 +44,13 @@ See [transaction preparation](backend/docs/transaction-preparation.md) for the q
 
 `GET /v1/transactions/<hash>` reports pending, confirming, confirmed, reverted, reorged or not-found status on QMS testnet. Three confirmations are an application threshold, not finality. Replacement detection is not implemented. See [status semantics and limits](backend/docs/transaction-status.md).
 
-## Cardinal pool prototype
+## Cadinal pool prototype
 
-The candidate AMM uses pinned, unmodified Uniswap V2 artifacts. `npm run test:contracts` runs local Foundry unit, fuzz and stateful invariant tests. See [contract setup](backend/contracts/README.md) and [AMM decision/provenance](backend/docs/cardinal-amm.md). No Cardinal pools are deployed publicly or included in live quotes yet.
+The candidate AMM uses pinned, unmodified Uniswap V2 artifacts. `npm run test:contracts` runs local Foundry unit, fuzz and stateful invariant tests. See [contract setup](backend/contracts/README.md) and [AMM decision/provenance](backend/docs/cadinal-amm.md). No Cadinal pools are deployed publicly or included in live quotes yet.
 
 ## Exchange comparison
 
-Quotes now carry separate IDs per venue and are ranked by output before gas. Selected-venue preparation preserves its router and approval spender. Public QMS currently exposes QWAP only; `npm run test:cardinal-fork` exercises separate Cardinal pools alongside QWAP locally. See [comparison behavior and limits](backend/docs/exchange-comparison.md).
+Quotes now carry separate IDs per venue and are ranked by output before gas. Selected-venue preparation preserves its router and approval spender. Public QMS currently exposes QWAP only; `npm run test:cadinal-fork` exercises separate Cadinal pools alongside QWAP locally. See [comparison behavior and limits](backend/docs/exchange-comparison.md).
 
 ## Pool and LP positions
 
@@ -68,9 +68,9 @@ Read a registered pool and optional wallet LP position with `GET /v1/pools/:venu
 
 `GET /v1/wallets/:wallet/:venue?token=<address>` returns a registered token balance and allowance for that venue's router at one verified block. Enabled with the quote flag. See [wallet balances](backend/docs/wallet-balances.md).
 
-## Cardinal swap fees
+## Cadinal swap fees
 
-An experimental [swap executor](backend/docs/swap-executor.md) now supports an explicit input-token fee for registered V2 routes. Quotes and unsigned preparation account for the fee and executor spender. The local fork uses 0.10% for QWAP; the public server still uses direct QWAP execution with no Cardinal fee.
+An experimental [swap executor](backend/docs/swap-executor.md) now supports an explicit input-token fee for registered V2 routes. Quotes and unsigned preparation account for the fee and executor spender. The local fork uses 0.10% for QWAP; the public server still uses direct QWAP execution with no Cadinal fee.
 
 ## Server network settings
 

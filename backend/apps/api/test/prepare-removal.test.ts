@@ -51,12 +51,12 @@ test('withdrawal returns exact LP approval instructions and rechecks snapshot be
   await assert.rejects(setup({allowance:async()=>0n,blockHash:async()=>null}).service.prepare(request),/BLOCK_REORG/);
 });
 test('withdrawal fails closed on invalid input, wallet balance, tiny outputs and pool context', async()=>{
-  for(const change of [{chainId:1},{liquidity:'0'},{liquidity:(1n<<256n).toString()},{slippageBps:501},{tokenA:request.tokenB},{wallet:'bad'},{venue:'cardinal'}]) {
+  for(const change of [{chainId:1},{liquidity:'0'},{liquidity:(1n<<256n).toString()},{slippageBps:501},{tokenA:request.tokenB},{wallet:'bad'},{venue:'cadinal'}]) {
     await assert.rejects(setup().service.prepare({...request,...change}));
   }
   await assert.rejects(setup().service.prepare({...request,liquidity:'5001'}),/INSUFFICIENT_LP_BALANCE/);
   await assert.rejects(setup({}, {...state,reserve1:'1'}).service.prepare(request),/AMOUNT_TOO_SMALL/);
-  await assert.rejects(setup({}, {...state,venue:'cardinal'}).service.prepare(request),/INVALID_POOL/);
+  await assert.rejects(setup({}, {...state,venue:'cadinal'}).service.prepare(request),/INVALID_POOL/);
 });
 test('withdrawal rejects wrong chain, failed/invalid simulation, reorg and expired preparation', async()=>{
   for(const [override,error] of [

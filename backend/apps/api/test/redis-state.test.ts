@@ -38,7 +38,7 @@ test('Redis: cross-instance preparation, expiry, shared rate limits, history and
   // Integration tests must never point at a public or production Redis service.
   assert.ok(['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname));
   const a = createRedis(url), b = createRedis(url);
-  const prefix = `cardinal-test:${randomUUID()}:`;
+  const prefix = `cadinal-test:${randomUUID()}:`;
   await Promise.all([a.connect(), b.connect()]);
   t.after(async () => {
     try { const keys = await a.keys(`${prefix}*`); if (keys.length) await a.del(...keys); }

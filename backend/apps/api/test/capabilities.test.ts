@@ -34,18 +34,18 @@ test('read-only QWAP capabilities do not imply readiness or enable execution',as
 });
 test('operation venue lists follow independent registries and enablement',async(t)=>{
   const adapter=qwap();
-  const cardinal=new QwapQuotes(rpc,Date.now,{...QWAP_VENUE,id:'cardinal',name:'Local Cardinal fixture'});
-  const group=new VenueQuotes(rpc,[adapter,cardinal]);
-  const app=await buildApp({quotes:group,pools:[cardinal],execution:createExecutionReader(),additionExecution:createExecutionReader()});t.after(()=>app.close());
+  const cadinal=new QwapQuotes(rpc,Date.now,{...QWAP_VENUE,id:'cadinal',name:'Local Cadinal fixture'});
+  const group=new VenueQuotes(rpc,[adapter,cadinal]);
+  const app=await buildApp({quotes:group,pools:[cadinal],execution:createExecutionReader(),additionExecution:createExecutionReader()});t.after(()=>app.close());
   const body=(await app.inject('/v1/capabilities')).json();
-  assert.deepEqual(body.operations.swapPreparation,{enabled:true,venues:['cardinal','qwap']});
-  assert.deepEqual(body.operations.liquidityAddition,{enabled:true,venues:['cardinal']});
+  assert.deepEqual(body.operations.swapPreparation,{enabled:true,venues:['cadinal','qwap']});
+  assert.deepEqual(body.operations.liquidityAddition,{enabled:true,venues:['cadinal']});
   assert.deepEqual(body.operations.liquidityRemoval,{enabled:false,venues:[]});
-  assert.deepEqual(body.operations.poolReads,{enabled:true,venues:['cardinal']});
+  assert.deepEqual(body.operations.poolReads,{enabled:true,venues:['cadinal']});
   const ids=group.venueIds as string[];ids.push('unregistered');
-  assert.deepEqual(group.venueIds,['qwap','cardinal']);
+  assert.deepEqual(group.venueIds,['qwap','cadinal']);
   body.operations.quotes.venues.push('unregistered');
-  assert.deepEqual((await app.inject('/v1/capabilities')).json().operations.quotes.venues,['cardinal','qwap']);
+  assert.deepEqual((await app.inject('/v1/capabilities')).json().operations.quotes.venues,['cadinal','qwap']);
 });
 test('single adapters expose their ID and custom sources without metadata remain unknown',async(t)=>{
   const adapter=qwap();const app=await buildApp({quotes:adapter});t.after(()=>app.close());

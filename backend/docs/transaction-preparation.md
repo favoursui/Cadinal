@@ -1,6 +1,6 @@
 # Unsigned testnet swap preparation
 
-Status: experimental, default off. No signing keys, transaction broadcasting, mainnet support, or approval transaction construction. This feature prepares unsigned calldata for the selected venue's configured router; it does not deploy Cardinal contracts.
+Status: experimental, default off. No signing keys, transaction broadcasting, mainnet support, or approval transaction construction. This feature prepares unsigned calldata for the selected venue's configured router; it does not deploy Cadinal contracts.
 
 ## Enable locally
 
@@ -46,7 +46,7 @@ Preparation admits two concurrent computations per process, has a 30-second resp
 
 Reference ABI/source: https://testnet.qmsscan.io/api/v2/smart-contracts/0x93AFF45f28e5DF1b55f5AEFEfB807De843b12619
 
-Multi-venue update: quote IDs also bind the configured router. Refresh, allowance checks, simulation and calldata remain on the selected venue even when another exchange quotes more output. See exchange-comparison.md. Public QMS remains QWAP-only until a Cardinal deployment is verified.
+Multi-venue update: quote IDs also bind the configured router. Refresh, allowance checks, simulation and calldata remain on the selected venue even when another exchange quotes more output. See exchange-comparison.md. Public QMS remains QWAP-only until a Cadinal deployment is verified.
 
 ## Approval and refresh validation hardening
 
@@ -58,4 +58,4 @@ Malformed, future, expired or overlong refreshed quote time windows are rejected
 
 ## Optional fee executor
 
-A verified server-side venue configuration may select Cardinal's experimental fee executor. Quotes disclose the input fee and net amount; preparation binds those terms, requests gross approval to the executor, and simulates the downstream net swap. The public registry remains direct-router. See [executor behavior and limitations](swap-executor.md).
+A verified server-side venue configuration may select Cadinal's experimental fee executor. Quotes disclose the input fee and net amount; preparation binds those terms, requests gross approval to the executor, and simulates the downstream net swap. The public registry remains direct-router. See [executor behavior and limitations](swap-executor.md).

@@ -5,12 +5,12 @@ The API exports Prometheus metrics and the repository supplies ten tested alert 
 ## Enable collection
 
 1. Generate a dedicated random token locally, for example `openssl rand -hex 32`. Store it as the Railway API variable `METRICS_TOKEN` and as a secret in the collector. Do not commit it or put it in URLs. The API accepts 32–128 URL-safe characters; blank disables `/metrics`.
-2. Start from [the collector example](../monitoring/prometheus.yml.example). Replace the target with the actual private service name and listening port. Mount [alerts.yml](../monitoring/alerts.yml) at `/etc/prometheus/alerts.yml` and the token as `/etc/prometheus/secrets/cardinal_metrics_token`, readable only by the collector. Requests require `Authorization: Bearer <token>`; missing or incorrect credentials return 401.
+2. Start from [the collector example](../monitoring/prometheus.yml.example). Replace the target with the actual private service name and listening port. Mount [alerts.yml](../monitoring/alerts.yml) at `/etc/prometheus/alerts.yml` and the token as `/etc/prometheus/secrets/cadinal_metrics_token`, readable only by the collector. Requests require `Authorization: Bearer <token>`; missing or incorrect credentials return 401.
 3. Keep collection on private networking. If collection crosses a public network, use HTTPS and restrict ingress. Never publish the collector UI without access control. Rotate the API and collector token together.
-4. Verify the target is UP, `cardinal_ready` is 1, and both `cardinal_dependency_up` series are 1. Confirm rules are loaded and inspect their pending/firing states. A successful deployment health check alone does not establish continuous monitoring.
+4. Verify the target is UP, `cadinal_ready` is 1, and both `cadinal_dependency_up` series are 1. Confirm rules are loaded and inspect their pending/firing states. A successful deployment health check alone does not establish continuous monitoring.
 5. Before adding replicas, configure discovery of **each replica** with a stable, distinct `instance` label. Metrics are process-local; scraping a load-balanced service address mixes counters and can hide an unhealthy replica. The single-target example is suitable only for a single instance. Validate discovery against the actual hosting setup before scaling.
 
-Keep the scrape job named `cardinal-api`, as used by the rules. The example scrapes and evaluates every 15 seconds with a five-second scrape timeout. Choose retention and persistent storage for the collector according to operational needs. A collector outage cannot reliably alert through that same collector: independently monitor the public `/health/ready` endpoint and collector availability when notification delivery is configured.
+Keep the scrape job named `cadinal-api`, as used by the rules. The example scrapes and evaluates every 15 seconds with a five-second scrape timeout. Choose retention and persistent storage for the collector according to operational needs. A collector outage cannot reliably alert through that same collector: independently monitor the public `/health/ready` endpoint and collector availability when notification delivery is configured.
 
 ## Signals and thresholds
 
@@ -27,7 +27,7 @@ Keep the scrape job named `cardinal-api`, as used by the rules. The example scra
 | RpcBudgetSaturated | RPC admission rejections in a rolling 5-minute window, sustained 5 minutes |
 | HighApiLatency | HTTP p95 above 5 seconds with traffic above 0.1 requests/second, sustained 10 minutes |
 
-Actual rule names carry the `Cardinal` prefix. Thresholds are initial operating values; tune them after observing testnet traffic and provider capacity. Rolling windows mean an alert may remain active after a failure stops.
+Actual rule names carry the `Cadinal` prefix. Thresholds are initial operating values; tune them after observing testnet traffic and provider capacity. Rolling windows mean an alert may remain active after a failure stops.
 
 HTTP metrics count completed responses and use route templates, method groups and status codes. Health checks and scrapes are excluded. RPC metrics use an allowlist of method names and fixed outcomes; their duration includes budget admission and release. Dependency metrics represent the last completed background probe, while readiness also accounts for probe expiry and draining. A stuck initial probe may have no dependency sample yet; readiness still fails. Node process, memory, event-loop and garbage-collection metrics are included. Metrics contain no wallet addresses, transaction hashes, raw request paths, RPC URLs or error text.
 

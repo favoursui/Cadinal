@@ -71,7 +71,7 @@ try {
   const nativeReceived=await client.getBalance({address:account})-nativeBefore+outputReceipt.gasUsed*outputReceipt.effectiveGasPrice;
   assert.ok(nativeReceived>=BigInt(outPrepared.minimumAmountOut));
   const evidence={network:'localhost Anvil QMS testnet fork',sourceBlock:String(initialBlock.number),sourceBlockHash:initialBlock.hash,verifiedAt:new Date().toISOString(),checks:['QMS deposit mints WQMS 1:1','WQMS withdrawal returns QMS 1:1 excluding gas','native wallet balance uses no allowance','QMS input uses payable router and no approval','token input requests exact ERC20 approval','native output received by caller','actual outputs meet minimums','unsigned prepared gas limits execute successfully'],publicTransactions:false};
-  await writeFile('/tmp/cardinal-native-fork-evidence.json',JSON.stringify(evidence,null,2)+'\n');
+  await writeFile('/tmp/cadinal-native-fork-evidence.json',JSON.stringify(evidence,null,2)+'\n');
   console.log('Native fork passed: wrap, unwrap, native balance, QMS → USDC and USDC → QMS.');
 } finally {
   await app?.close();

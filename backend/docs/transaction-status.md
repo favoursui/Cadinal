@@ -8,12 +8,12 @@
 | --- | --- |
 | `not_found` | Neither receipt nor transaction is currently available from this RPC. This does not prove it was dropped, cancelled or replaced. |
 | `pending` | RPC has the transaction but it has no block assignment or receipt. |
-| `confirming` | Successful receipt is in the canonical chain with fewer than three confirmations. |
-| `confirmed` | Successful receipt has at least three confirmations under Cardinal's initial testnet policy. |
+| `confirming` | Successful receipt is in the canonical chain with fewer than the configured confirmations. |
+| `confirmed` | Successful receipt has at least `QMS_TX_CONFIRMATIONS` confirmations (default: 3). |
 | `reverted` | Canonically included receipt reports failure. Confirmations are returned separately; this may still reorganize. |
 | `reorged` | The receipt or previously observed inclusion block hash differs from the canonical block at that height. Continue polling for re-inclusion. |
 
-`finalized` is always false. Three confirmations are an application threshold, not a guarantee of QMS consensus finality. Do not use this threshold as an unreviewed mainnet policy.
+`finalized` is always false. The configured confirmation count is an application threshold, not a guarantee of QMS consensus finality. Do not use this threshold as an unreviewed mainnet policy.
 
 The response includes chain ID, requested hash, status, confirmation count, required confirmations, block number/hash, observed head, observation time, `reorgDetected` and previous inclusion when applicable. Counts and block numbers are decimal strings. All responses disable caching.
 
@@ -29,7 +29,7 @@ Malformed hashes return 400. RPC failures, chain mismatches, inconsistent reads 
 
 The tracker keeps up to 1,000 observed canonical inclusions for 30 minutes after their last observation. State is in-memory and disappears on restart or eviction. It is not a durable transaction indexer, and it cannot detect an old inclusion that it never observed if the RPC no longer reports it. Multi-instance production needs shared observation history and globally enforced limits.
 
-This endpoint reports inclusion/execution status for a hash, including approval transactions. It does not authenticate the requester, associate a transaction with a prepared quote, or verify swap-specific output logs. A successful receipt alone does not establish that a transaction is the user's intended Cardinal swap. Frontend wallet integration must bind the submitted hash and decoded transaction to the intended account/route.
+This endpoint reports inclusion/execution status for a hash, including approval transactions. It does not authenticate the requester, associate a transaction with a prepared quote, or verify swap-specific output logs. A successful receipt alone does not establish that a transaction is the user's intended Cadinal swap. Frontend wallet integration must bind the submitted hash and decoded transaction to the intended account/route.
 
 Replacement/cancellation detection is explicitly unsupported (`replacementDetection: unsupported`). A hash alone cannot reliably identify a replacement. Future support needs the original sender/nonce, transaction-intent binding and canonical block scanning or an indexer. A missing transaction is never labeled replaced.
 
@@ -38,3 +38,5 @@ Replacement/cancellation detection is explicitly unsupported (`replacementDetect
 Deterministic tests cover pending/unknown, confirmation thresholds, reverts, reorgs, re-inclusion, missing receipts, invalid RPC data, expiry, concurrent polling, timeout and HTTP validation.
 
 The local fork integration harness additionally checks pending → confirming → confirmed against real local transactions, then removes a swap with a snapshot revert and mines a replacement block to verify `reorged`. This models canonical inclusion changes; it does not reproduce QMS's live consensus mechanism. See fork-testing.md for execution instructions and the latest recorded outcome.
+
+Set `QMS_TX_CONFIRMATIONS` in the root `.env` or hosting environment to an integer from 1 to 1000 and restart the API. Set it to `1` for success after the first canonical successful receipt. This controls transaction status for swaps, approvals and liquidity operations; the frontend success notification follows that status. Deployment verification keeps its separate confirmation policy.

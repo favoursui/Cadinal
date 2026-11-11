@@ -24,7 +24,7 @@ test('RPC budget enforces shared concurrency, rate windows, crash expiry and fai
   assert.ok(['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname));
   const a = createRedis(url), b = createRedis(url);
   await Promise.all([a.connect(), b.connect()]);
-  const prefix = `cardinal-rpc-test:${randomUUID()}:`;
+  const prefix = `cadinal-rpc-test:${randomUUID()}:`;
   t.after(async () => {
     try { const keys = await b.keys(`${prefix}*`); if (keys.length) await b.del(...keys); }
     finally { a.disconnect(); b.disconnect(); }
@@ -82,7 +82,7 @@ test('RPC transport holds permits through body reads and releases them on HTTP t
   assert.ok(['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname));
   const a = createRedis(url), b = createRedis(url);
   await Promise.all([a.connect(), b.connect()]);
-  const prefix = `cardinal-transport-test:${randomUUID()}:`;
+  const prefix = `cadinal-transport-test:${randomUUID()}:`;
   t.after(async () => {
     try { const keys = await b.keys(`${prefix}*`); if (keys.length) await b.del(...keys); }
     finally { a.disconnect(); b.disconnect(); }

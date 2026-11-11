@@ -32,4 +32,4 @@ Start an isolated fork in a separate terminal:
 anvil --fork-url https://rpc.testnet.qms.finance --port 18546 --host 127.0.0.1 --chain-id 19480
 ```
 
-Then run `npm run test:native-fork` from backend. Evidence is written to `/tmp/cardinal-native-fork-evidence.json`. Router ABI provenance is recorded in `evidence/native-router.json`; explorer verification and successful tests do not constitute a security audit.
+Then run `npm run test:native-fork` from backend. Evidence is written to `/tmp/cadinal-native-fork-evidence.json`. Router ABI provenance is recorded in `evidence/native-router.json`; explorer verification and successful tests do not constitute a security audit.

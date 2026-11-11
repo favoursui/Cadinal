@@ -181,8 +181,8 @@ test('quote store rejects malformed and already expired expiry timestamps',()=>{
 test('fee route refresh cannot replace executor, treasury, fee or switch to a direct router',async()=>{
   const fee = {executor:'0x4444444444444444444444444444444444444444' as const,codeHash:`0x${'c'.repeat(64)}` as const,treasury:wallet,
     bps:10,token:request.tokenIn,amount:'1000',netAmountIn:'999000',collection:'input' as const} as const;
-  const initial: StoredQuote = {...quote,cardinalFee:fee};
-  for(const fresh of [quote,{...initial,cardinalFee:{...fee,bps:20}},{...initial,cardinalFee:{...fee,treasury:QWAP.router}},{...initial,cardinalFee:{...fee,executor:QWAP.router}}]) {
+  const initial: StoredQuote = {...quote,cadinalFee:fee};
+  for(const fresh of [quote,{...initial,cadinalFee:{...fee,bps:20}},{...initial,cadinalFee:{...fee,treasury:QWAP.router}},{...initial,cadinalFee:{...fee,executor:QWAP.router}}]) {
     const store=new QuoteStore(()=>time);const id=store.put(request,initial);
     const service=new SwapPreparer(store,{quote:async()=>fresh},execution({chainId:async()=>assert.fail('No wallet RPC on changed fee terms')}),()=>time);
     await assert.rejects(service.prepare(id,wallet),errorCode('ROUTE_CHANGED_REQUOTE'));

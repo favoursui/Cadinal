@@ -37,7 +37,7 @@ const reservation = createServer(); reservation.listen(0, '127.0.0.1'); await on
 const port = reservation.address().port;
 await new Promise(resolve => reservation.close(resolve));
 const suffix = randomUUID();
-const name = `cardinal-smoke-${suffix}`;
+const name = `cadinal-smoke-${suffix}`;
 const environment = {
   PORT: String(port), HOST: '127.0.0.1', REDIS_URL: redis, REDIS_KEY_PREFIX: `container-test:${suffix}:`,
   QMS_RPC_URL: `http://127.0.0.1:${rpc.address().port}/test-secret-marker`, QMS_CHAIN_ID: '19480',

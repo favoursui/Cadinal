@@ -4,7 +4,7 @@ import Fastify from 'fastify';
 import {privateKeyToAccount} from 'viem/accounts';
 import {registerWalletAuth,type AuthStore} from '../apps/api/src/services/wallet-auth.js';
 const account=privateKeyToAccount(`0x${'11'.repeat(32)}`),other=privateKeyToAccount(`0x${'22'.repeat(32)}`);
-const origin='https://cardinal.example';
+const origin='https://cadinal.example';
 class Memory implements AuthStore {
  values=new Map<string,string>();
  async get(k:string){return this.values.get(k)??null;}
@@ -17,19 +17,19 @@ const cookie=(response:{cookies:{name:string;value:string}[]},name:string)=>{con
 test('sign-in binds a one-time browser challenge and rotates/revokes secure sessions',async()=>{
  const {app,store}=await setup();try{
   const challenge=await app.inject({method:'POST',url:'/v1/auth/challenge',headers:{origin},payload:{address:account.address}});
-  assert.equal(challenge.statusCode,200);const cc=cookie(challenge,'__Host-cardinal-challenge');
+  assert.equal(challenge.statusCode,200);const cc=cookie(challenge,'__Host-cadinal-challenge');
   assert.match(String(challenge.headers['set-cookie']),/HttpOnly; SameSite=Lax/);assert.match(String(challenge.headers['set-cookie']),/Secure/);
   const message=challenge.json().message,signature=await account.signMessage({message});
   const verify=()=>app.inject({method:'POST',url:'/v1/auth/verify',headers:{origin,cookie:cc},payload:{message,signature}});
   const results=await Promise.all([verify(),verify()]);assert.deepEqual(results.map(r=>r.statusCode).sort(),[200,401]);
-  const sessionCookie=cookie(results.find(r=>r.statusCode===200)!,'__Host-cardinal-session');
+  const sessionCookie=cookie(results.find(r=>r.statusCode===200)!,'__Host-cadinal-session');
   assert.ok([...store.values.keys()].every(k=>!k.includes(sessionCookie.split('=')[1]!)));
   const session=await app.inject({url:'/v1/auth/session',headers:{origin,cookie:sessionCookie}});assert.equal(session.json().address,account.address);
   const next=await app.inject({method:'POST',url:'/v1/auth/challenge',headers:{origin},payload:{address:account.address}});
   const message2=next.json().message;
-  const rotated=await app.inject({method:'POST',url:'/v1/auth/verify',headers:{origin,cookie:`${cookie(next,'__Host-cardinal-challenge')}; ${sessionCookie}`},payload:{message:message2,signature:await account.signMessage({message:message2})}});
+  const rotated=await app.inject({method:'POST',url:'/v1/auth/verify',headers:{origin,cookie:`${cookie(next,'__Host-cadinal-challenge')}; ${sessionCookie}`},payload:{message:message2,signature:await account.signMessage({message:message2})}});
   assert.equal(rotated.statusCode,200);assert.equal((await app.inject({url:'/v1/auth/session',headers:{origin,cookie:sessionCookie}})).statusCode,401);
-  const current=cookie(rotated,'__Host-cardinal-session');
+  const current=cookie(rotated,'__Host-cadinal-session');
   assert.equal((await app.inject({method:'POST',url:'/v1/auth/logout',headers:{origin,cookie:current},payload:{}})).statusCode,200);
   assert.equal((await app.inject({url:'/v1/auth/session',headers:{origin,cookie:current}})).statusCode,401);
  }finally{await app.close();}
@@ -41,7 +41,7 @@ test('rejects cross-origin requests, missing browser cookie, changed message and
    const challenge=await app.inject({method:'POST',url:'/v1/auth/challenge',headers:{origin},payload:{address:account.address}});
    const message=challenge.json().message+(kind==='message'?'changed':'');
    const signature=await (kind==='signer'?other:account).signMessage({message});
-   const result=await app.inject({method:'POST',url:'/v1/auth/verify',headers:{origin,...(kind==='cookie'?{}:{cookie:cookie(challenge,'__Host-cardinal-challenge')})},payload:{message,signature}});
+   const result=await app.inject({method:'POST',url:'/v1/auth/verify',headers:{origin,...(kind==='cookie'?{}:{cookie:cookie(challenge,'__Host-cadinal-challenge')})},payload:{message,signature}});
    assert.equal(result.statusCode,401);
   }
  }finally{await app.close();}
@@ -50,12 +50,12 @@ test('challenge and session expiry enforced even if storage returns expired reco
  const {app,advance}=await setup();try{
   const challenge=await app.inject({method:'POST',url:'/v1/auth/challenge',headers:{origin},payload:{address:account.address}});
   const message=challenge.json().message;advance(300001);
-  assert.equal((await app.inject({method:'POST',url:'/v1/auth/verify',headers:{origin,cookie:cookie(challenge,'__Host-cardinal-challenge')},payload:{message,signature:await account.signMessage({message})}})).statusCode,401);
+  assert.equal((await app.inject({method:'POST',url:'/v1/auth/verify',headers:{origin,cookie:cookie(challenge,'__Host-cadinal-challenge')},payload:{message,signature:await account.signMessage({message})}})).statusCode,401);
   const next=await app.inject({method:'POST',url:'/v1/auth/challenge',headers:{origin},payload:{address:account.address}});
   const m=next.json().message;
-  const verified=await app.inject({method:'POST',url:'/v1/auth/verify',headers:{origin,cookie:cookie(next,'__Host-cardinal-challenge')},payload:{message:m,signature:await account.signMessage({message:m})}});
+  const verified=await app.inject({method:'POST',url:'/v1/auth/verify',headers:{origin,cookie:cookie(next,'__Host-cadinal-challenge')},payload:{message:m,signature:await account.signMessage({message:m})}});
   advance(8*60*60*1000+1);
-  assert.equal((await app.inject({url:'/v1/auth/session',headers:{origin,cookie:cookie(verified,'__Host-cardinal-session')}})).statusCode,401);
+  assert.equal((await app.inject({url:'/v1/auth/session',headers:{origin,cookie:cookie(verified,'__Host-cadinal-session')}})).statusCode,401);
  }finally{await app.close();}
 });
 test('storage errors never create an authenticated session',async()=>{

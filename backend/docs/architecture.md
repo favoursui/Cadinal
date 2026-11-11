@@ -1,10 +1,10 @@
-# Cardinal architecture — initial decision record
+# Cadinal architecture — initial decision record
 
 Status: development foundation; no trading or production deployment.
 
 ## Product and stack
 
-Cardinal combines its own AMM pools with exchange-by-exchange quotes from verified external venues. The interface lists Cardinal, QWAP and future supported venues individually, highlights the best comparable quote, and preserves the user's venue selection through execution. Split routing is a later, explicitly labeled option.
+Cadinal combines its own AMM pools with exchange-by-exchange quotes from verified external venues. The interface lists Cadinal, QWAP and future supported venues individually, highlights the best comparable quote, and preserves the user's venue selection through execution. Split routing is a later, explicitly labeled option.
 
 Use Next.js/TypeScript for the planned frontend, Node.js/Fastify/TypeScript for the API, Viem for EVM access, Solidity and Foundry for contracts. The frontend is not implemented. An unmodified V2 contract candidate is exercised in local tests. Amounts are base-unit decimal strings over JSON and bigint in calculations. Never use floating point for balances, quotes, minimum output, or approvals.
 
@@ -26,7 +26,7 @@ Label “best price” by output for the same input, pair and snapshot; label ne
 
 ## Contract approach
 
-Select a mature, license-compatible AMM implementation after reviewing its version, deployed history, dependency graph and known findings. Existing audits do not cover our changes or deployment. Avoid new token custody and generic arbitrary-call routers. Decide whether direct venue transactions suffice before introducing a Cardinal executor. Own pools require a separate economic review of LP shares, fees, rounding, initial liquidity and manipulation resistance.
+Select a mature, license-compatible AMM implementation after reviewing its version, deployed history, dependency graph and known findings. Existing audits do not cover our changes or deployment. Avoid new token custody and generic arbitrary-call routers. Decide whether direct venue transactions suffice before introducing a Cadinal executor. Own pools require a separate economic review of LP shares, fees, rounding, initial liquidity and manipulation resistance.
 
 Document admin powers, upgradeability, fee authority and withdrawal behavior before choosing implementations. Proposed default: minimal admin authority, no unrestricted fund movement, multisig for any necessary administration and timelocks for non-emergency changes. Pausing must not unnecessarily trap LP withdrawals. No deployment or mainnet network configuration exists yet.
 
@@ -54,13 +54,13 @@ QWAP provenance verification and the read-only adapter with direct and two-hop W
 
 Unsigned preparation status and remaining execution gates: [transaction preparation](transaction-preparation.md).
 
-## Cardinal AMM evaluation
+## Cadinal AMM evaluation
 
-Unmodified Uniswap V2 core and Router02 artifacts are now pinned and exercised in local Foundry tests. See cardinal-amm.md for bytecode provenance, GPL licensing notes, admin/pause constraints and remaining integration work. This is an evaluated candidate, not a public deployment or production approval.
+Unmodified Uniswap V2 core and Router02 artifacts are now pinned and exercised in local Foundry tests. See cadinal-amm.md for bytecode provenance, GPL licensing notes, admin/pause constraints and remaining integration work. This is an evaluated candidate, not a public deployment or production approval.
 
 ## Exchange comparison update
 
-Separate registry configurations now drive quote verification and preparation for multiple V2 venues. Comparisons pin a common snapshot, expose per-venue availability and rank output without favoring Cardinal. Quote IDs bind the selected router, and preparation refreshes that venue only. The public server registers QWAP alone; Cardinal registry values exist only in the local-fork harness. See exchange-comparison.md.
+Separate registry configurations now drive quote verification and preparation for multiple V2 venues. Comparisons pin a common snapshot, expose per-venue availability and rank output without favoring Cadinal. Quote IDs bind the selected router, and preparation refreshes that venue only. The public server registers QWAP alone; Cadinal registry values exist only in the local-fork harness. See exchange-comparison.md.
 
 ## Pool read update
 
@@ -76,4 +76,4 @@ Registered venues expose single-token balances and router allowances at a verifi
 
 ## Fee executor update
 
-An experimental immutable Cardinal executor now supports fees on external V2 routes. A reviewed venue configuration can select it; quotes disclose gross input, fee and net input, and preparation approves/simulates the executor while preserving the selected downstream router. The backend remains non-signing. The executor briefly holds input during atomic execution; it sends swap output directly to the caller and the fee to its immutable treasury. This adds a new on-chain trust boundary requiring independent review. The public registry remains direct-router with no Cardinal fee. See [executor design and limitations](swap-executor.md).
+An experimental immutable Cadinal executor now supports fees on external V2 routes. A reviewed venue configuration can select it; quotes disclose gross input, fee and net input, and preparation approves/simulates the executor while preserving the selected downstream router. The backend remains non-signing. The executor briefly holds input during atomic execution; it sends swap output directly to the caller and the fee to its immutable treasury. This adds a new on-chain trust boundary requiring independent review. The public registry remains direct-router with no Cadinal fee. See [executor design and limitations](swap-executor.md).

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: UNLICENSED
 pragma solidity 0.8.30;
 
-import {CardinalAmmFixture, Token} from "./CardinalAmm.t.sol";
+import {CadinalAmmFixture, Token} from "./CadinalAmm.t.sol";
 
 // Test-only governance addresses, never deployment recommendations.
-contract CardinalFeeAccountingTest is CardinalAmmFixture {
+contract CadinalFeeAccountingTest is CadinalAmmFixture {
     address constant treasury = address(0xBEEF);
     address constant replacement = address(0xCAFE);
 

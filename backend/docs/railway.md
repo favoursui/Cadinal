@@ -15,7 +15,7 @@ This prepares the production-mode API for QMS testnet. It does not deploy contra
 | NODE_ENV | `production` (also set in the image) |
 | HOST | `0.0.0.0` (also set in the image) |
 | REDIS_URL | `${{Redis.REDIS_URL}}` |
-| REDIS_KEY_PREFIX | `cardinal:qms-testnet:v1:`; identical across replicas |
+| REDIS_KEY_PREFIX | `cadinal:qms-testnet:v1:`; identical across replicas |
 | QMS_CHAIN_ID | `19480` |
 | QMS_RPC_URL | Your QMS testnet provider URL; keep provider keys in Railway variables |
 | QMS_EXPLORER_URL | `https://testnet.qmsscan.io` |
@@ -44,8 +44,8 @@ The container smoke test runs on Linux against local fixtures only:
 
 ```sh
 # Run from the backend directory; Dockerfile and build context are at the repository root.
-docker build -t cardinal-testnet ..
-TEST_REDIS_URL=redis://127.0.0.1:16379 node scripts/test-container.mjs cardinal-testnet
+docker build -t cadinal-testnet ..
+TEST_REDIS_URL=redis://127.0.0.1:16379 node scripts/test-container.mjs cadinal-testnet
 ```
 
 It verifies a non-root process, read-only filesystem operation, exclusion of local secrets/test sources, startup/readiness with private Redis, the image health script and graceful SIGTERM. It does not contact QMS or submit transactions. Test prefixes expire automatically; no database flush is performed.

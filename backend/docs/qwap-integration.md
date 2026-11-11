@@ -14,7 +14,7 @@ Explorer source verification and runtime bytecode were checked for both router a
 - https://testnet.qmsscan.io/api/v2/smart-contracts/0x93AFF45f28e5DF1b55f5AEFEfB807De843b12619
 - https://testnet.qmsscan.io/api/v2/smart-contracts/0x93AFD9aC50822F82c7C4f2Ec8Ec2463b086Fb878
 
-Both reported verified source and runtime bytecode matching RPC. Router name: QwapRouter, compiler 0.6.6. Its published QwapLibrary uses the 997/1000 constant-product fee calculation. No Solidity source was copied into Cardinal. Explorer license metadata is `none`; this is not permission to fork QWAP contracts. License review remains necessary before reusing any implementation.
+Both reported verified source and runtime bytecode matching RPC. Router name: QwapRouter, compiler 0.6.6. Its published QwapLibrary uses the 997/1000 constant-product fee calculation. No Solidity source was copied into Cadinal. Explorer license metadata is `none`; this is not permission to fork QWAP contracts. License review remains necessary before reusing any implementation.
 
 This establishes integration identity, not an audit. Code hashes cannot detect every mutable-storage or proxy implementation change. The quote endpoint does not produce executable transactions or approval data. Mainnet requires additional token/pool implementation review. A separate default-off testnet preparation endpoint now exists; see transaction-preparation.md.
 

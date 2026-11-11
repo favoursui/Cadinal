@@ -100,3 +100,15 @@ test('HTTP validates hash, returns noncacheable status and supports disabled sta
   const disabled = await buildApp(); t.after(() => disabled.close());
   assert.equal((await disabled.inject(`/v1/transactions/${hash}`)).statusCode, 503);
 });
+
+test('configured confirmation threshold controls status and is returned to clients', async () => {
+  const immediate = await new TransactionTracker(reader(), () => now, undefined, 1n).status(hash);
+  assert.equal(immediate.status, 'confirmed');
+  assert.equal(immediate.requiredConfirmations, '1');
+  const waiting = await new TransactionTracker(reader(), () => now, undefined, 5n).status(hash);
+  assert.equal(waiting.status, 'confirming');
+  assert.equal(waiting.requiredConfirmations, '5');
+  const enough = await new TransactionTracker(reader({head: async () => ({number:104n,timestamp:BigInt(now/1000)})}), () => now, undefined, 5n).status(hash);
+  assert.equal(enough.status, 'confirmed');
+  for (const invalid of [0n, -1n, 1001n]) assert.throws(() => new TransactionTracker(reader(), () => now, undefined, invalid), /INVALID_QMS_TX_CONFIRMATIONS/);
+});

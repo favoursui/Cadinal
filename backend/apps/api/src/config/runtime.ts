@@ -19,7 +19,7 @@ export function readRuntimeConfig(env: Record<string, string | undefined> = proc
       if (!['redis:', 'rediss:'].includes(url.protocol) || !url.hostname || url.hash || url.search || /\s/.test(redisUrl)) throw new Error();
     } catch { throw new Error('INVALID_REDIS_URL'); }
   }
-  const redisPrefix = env.REDIS_KEY_PREFIX ?? 'cardinal:qms-testnet:v1:';
+  const redisPrefix = env.REDIS_KEY_PREFIX ?? 'cadinal:qms-testnet:v1:';
   if (!/^[a-zA-Z0-9:_-]{1,80}:$/.test(redisPrefix)) throw new Error('INVALID_REDIS_KEY_PREFIX');
   const integer = (name: string, fallback: number, maximum: number) => {
     const value = env[name] ?? String(fallback);
@@ -30,5 +30,5 @@ export function readRuntimeConfig(env: Record<string, string | undefined> = proc
     maxConcurrent: integer('QMS_RPC_MAX_CONCURRENT', 64, 1024),
     maxPerSecond: integer('QMS_RPC_MAX_PER_SECOND', 100, 10000),
   };
-  return { host, trustedProxies, redisUrl, redisPrefix, rpcLimits };
+  return { host, trustedProxies, redisUrl, redisPrefix, rpcLimits, transactionConfirmations: integer('QMS_TX_CONFIRMATIONS', 3, 1000) };
 }

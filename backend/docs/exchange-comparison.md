@@ -1,6 +1,6 @@
 # Exchange-by-exchange quotes
 
-Cardinal's quote service supports multiple independently configured V2-style venues. The production server currently registers only QWAP. Cardinal's candidate factory/router can be injected by the localhost-fork harness; there are no public Cardinal deployment addresses or HTTP/environment address overrides.
+Cadinal's quote service supports multiple independently configured V2-style venues. The production server currently registers only QWAP. Cadinal's candidate factory/router can be injected by the localhost-fork harness; there are no public Cadinal deployment addresses or HTTP/environment address overrides.
 
 ## Response and ranking
 
@@ -21,17 +21,17 @@ Router identity is recorded with the quote and compared during refresh. Each ada
 Start the isolated Anvil fork described in fork-testing.md, then run:
 
 ```sh
-npm run test:cardinal-fork
+npm run test:cadinal-fork
 ```
 
-The script verifies pinned artifacts, creates a separate Cardinal factory/router/pool on localhost, deposits real forked WQMS and test USDC, and obtains quotes from both exchanges at the same block. Pool seeding deliberately makes Cardinal's quote worse than QWAP's to test that selecting Cardinal still uses Cardinal's approvals and router. It exercises each exchange's swap, checks exact allowance consumption and minimum output, redeems Cardinal LP shares, and restores the snapshot.
+The script verifies pinned artifacts, creates a separate Cadinal factory/router/pool on localhost, deposits real forked WQMS and test USDC, and obtains quotes from both exchanges at the same block. Pool seeding deliberately makes Cadinal's quote worse than QWAP's to test that selecting Cadinal still uses Cadinal's approvals and router. It exercises each exchange's swap, checks exact allowance consumption and minimum output, redeems Cadinal LP shares, and restores the snapshot.
 
 All deployment addresses from this test are ephemeral local addresses. They must never be copied into the production registry. Public testnet deployment still requires explicit deployment configuration, administration decisions, contract/token review and verification evidence.
 
 ## Recorded verification
 
-At fork source block **239957**, the local suite deployed separate factory/router/pair contracts, compared both venues, executed a deliberately lower-priced Cardinal selection, executed QWAP separately, and redeemed Cardinal LP shares. For the same 0.1 WQMS input, the selected local Cardinal swap received 24801 test USDC base units; QWAP received 49635. These are historical fixture results, not current prices. The snapshot and timestamp settings were restored afterward.
+At fork source block **239957**, the local suite deployed separate factory/router/pair contracts, compared both venues, executed a deliberately lower-priced Cadinal selection, executed QWAP separately, and redeemed Cadinal LP shares. For the same 0.1 WQMS input, the selected local Cadinal swap received 24801 test USDC base units; QWAP received 49635. These are historical fixture results, not current prices. The snapshot and timestamp settings were restored afterward.
 
-The new-pool regression deliberately holds setup/simulation timestamps constant, then mines the first Cardinal swap one second later. The original 20%-only gas margin failed; an Anvil call trace identified out-of-gas in the pair when initializing price accumulators. Preparation now adds 50,000 gas per hop as well as the percentage margin. The same deterministic case passes without changing minimum output, deadline, contract identity or simulation checks. This buffer addresses the tested V2 case; it does not guarantee inclusion under all future state changes.
+The new-pool regression deliberately holds setup/simulation timestamps constant, then mines the first Cadinal swap one second later. The original 20%-only gas margin failed; an Anvil call trace identified out-of-gas in the pair when initializing price accumulators. Preparation now adds 50,000 gas per hop as well as the percentage margin. The same deterministic case passes without changing minimum output, deadline, contract identity or simulation checks. This buffer addresses the tested V2 case; it does not guarantee inclusion under all future state changes.
 
 The backend regression suite passed 44 tests with strict type checking and compilation. No public deployment or broadcast occurred.

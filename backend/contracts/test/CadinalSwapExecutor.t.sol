@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: UNLICENSED
 pragma solidity 0.8.30;
-import {CardinalAmmFixture, Token, TestToken} from "./CardinalAmm.t.sol";
-import {CardinalSwapExecutor} from "../src/CardinalSwapExecutor.sol";
+import {CadinalAmmFixture, Token, TestToken} from "./CadinalAmm.t.sol";
+import {CadinalSwapExecutor} from "../src/CadinalSwapExecutor.sol";
 
-contract CardinalSwapExecutorTest is CardinalAmmFixture {
-    CardinalSwapExecutor executor;
+contract CadinalSwapExecutorTest is CadinalAmmFixture {
+    CadinalSwapExecutor executor;
     address constant treasury = address(0xBEEF);
     function setUp() public override {
         super.setUp();
         executor = makeExecutor(address(router), 10);
     }
-    function makeExecutor(address target, uint16 bps) internal returns (CardinalSwapExecutor) {
+    function makeExecutor(address target, uint16 bps) internal returns (CadinalSwapExecutor) {
         address[] memory routers = new address[](1); routers[0] = target;
         address[] memory tokens = new address[](2); tokens[0] = address(a); tokens[1] = address(b);
-        return new CardinalSwapExecutor(treasury, bps, routers, tokens);
+        return new CadinalSwapExecutor(treasury, bps, routers, tokens);
     }
     function path() internal view returns (address[] memory route) {
         route = new address[](2); route[0] = address(a); route[1] = address(b);
@@ -71,7 +71,7 @@ contract CardinalSwapExecutorTest is CardinalAmmFixture {
         router.addLiquidity(address(token), address(b), 1e24, 1e12, 0, 0, address(this), block.timestamp);
         address[] memory routers = new address[](1); routers[0] = address(router);
         address[] memory tokens = new address[](2); tokens[0] = address(token); tokens[1] = address(b);
-        CardinalSwapExecutor guarded = new CardinalSwapExecutor(treasury, 10, routers, tokens);
+        CadinalSwapExecutor guarded = new CadinalSwapExecutor(treasury, 10, routers, tokens);
         uint256 beforeInput = token.balanceOf(address(this));
         uint256 beforeOutput = b.balanceOf(address(this));
         address pool = factory.getPair(address(token), address(b));
@@ -88,7 +88,7 @@ contract CardinalSwapExecutorTest is CardinalAmmFixture {
         FeeTestToken token = new FeeTestToken(treasury, true);
         address[] memory routers = new address[](1); routers[0] = address(router);
         address[] memory tokens = new address[](2); tokens[0] = address(token); tokens[1] = address(b);
-        CardinalSwapExecutor guarded = new CardinalSwapExecutor(treasury, 10, routers, tokens);
+        CadinalSwapExecutor guarded = new CadinalSwapExecutor(treasury, 10, routers, tokens);
         token.approve(address(guarded), 1e20);
         uint256 beforeInput = token.balanceOf(address(this));
         vm.expectRevert(bytes("INPUT_TRANSFER"));
@@ -97,7 +97,7 @@ contract CardinalSwapExecutorTest is CardinalAmmFixture {
     }
     function testReentrantRouterCannotEnterExecutor() public {
         ReentrantExecutorRouter bad = new ReentrantExecutorRouter();
-        CardinalSwapExecutor guarded = makeExecutor(address(bad), 10);
+        CadinalSwapExecutor guarded = makeExecutor(address(bad), 10);
         a.approve(address(guarded), 1e20);
         vm.expectRevert(bytes("REENTRANCY")); guarded.swap(address(bad), 1e20, 1, path(), block.timestamp);
         require(a.balanceOf(treasury) == 0, "REENTRANCY_NO_FEE");
@@ -105,7 +105,7 @@ contract CardinalSwapExecutorTest is CardinalAmmFixture {
 }
 contract ReentrantExecutorRouter {
     function swapExactTokensForTokens(uint256 amount, uint256 minimum, address[] calldata route, address, uint256 deadline) external returns (uint256[] memory) {
-        return CardinalSwapExecutor(msg.sender).swap(address(this), amount, minimum, route, deadline);
+        return CadinalSwapExecutor(msg.sender).swap(address(this), amount, minimum, route, deadline);
     }
 }
 

@@ -16,13 +16,13 @@ export function redisAuthStore(redis:Redis):AuthStore {
 const digest=(value:string)=>createHash('sha256').update(value).digest('hex');
 const secret=()=>randomBytes(32).toString('hex');
 const validToken=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
-export const AUTH_STATEMENT='Sign in to Cardinal Exchange. This proves wallet ownership and does not authorize transactions or cost gas.';
+export const AUTH_STATEMENT='Sign in to Cadinal Exchange. This proves wallet ownership and does not authorize transactions or cost gas.';
 export function registerWalletAuth(app:FastifyInstance,store:AuthStore,origin:string,prefix:string,now=Date.now) {
  const url=new URL(origin);
  if(url.origin!==origin || (url.protocol!=='https:' && !(url.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(url.hostname))))throw new Error('INVALID_AUTH_ORIGIN');
  const secure=url.protocol==='https:';
- const sessionName=secure?'__Host-cardinal-session':'cardinal-session';
- const challengeName=secure?'__Host-cardinal-challenge':'cardinal-challenge';
+ const sessionName=secure?'__Host-cadinal-session':'cadinal-session';
+ const challengeName=secure?'__Host-cadinal-challenge':'cadinal-challenge';
  const namespace=`${prefix}auth:${digest(origin)}:`;
  const key=(type:string,token:string)=>`${namespace}${type}:${digest(token)}`;
  const cookie=(name:string,value:string,seconds:number)=>`${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${seconds}${secure?'; Secure':''}`;

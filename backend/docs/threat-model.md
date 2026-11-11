@@ -1,4 +1,4 @@
-# Cardinal threat model
+# Cadinal threat model
 
 Assets: user funds, LP deposits, allowances, transaction intent, quote integrity, signing UX, admin authority, deployment artifacts and RPC credentials. Adversaries include malicious clients, tokens, liquidity venues, RPC operators, compromised dependencies/admins/frontends, MEV actors and abusive traffic.
 

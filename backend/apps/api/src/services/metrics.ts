@@ -17,16 +17,16 @@ export function authorizedMetrics(header: string | undefined, token: string) {
 /** No wallet addresses, URLs, raw paths, error messages or user-supplied labels. */
 export class Metrics {
   readonly registry = new Registry();
-  private readonly requests = new Counter({ name: 'cardinal_http_requests_total', help: 'Completed HTTP requests by route template.', labelNames: ['method', 'route', 'status'], registers: [this.registry] });
-  private readonly duration = new Histogram({ name: 'cardinal_http_duration_seconds', help: 'HTTP response duration.', labelNames: ['method', 'route'], buckets: [0.01, 0.05, 0.1, 0.5, 1, 2, 5, 10, 20, 30, 45], registers: [this.registry] });
-  private readonly rpcCalls = new Counter({ name: 'cardinal_rpc_requests_total', help: 'RPC calls including admission failures.', labelNames: ['method', 'result'], registers: [this.registry] });
-  private readonly rpcDuration = new Histogram({ name: 'cardinal_rpc_duration_seconds', help: 'RPC duration including budget admission and release.', labelNames: ['method'], buckets: [0.01, 0.1, 0.5, 1, 2, 5, 8, 12], registers: [this.registry] });
-  private readonly dependencyUp = new Gauge({ name: 'cardinal_dependency_up', help: 'Last completed dependency probe result.', labelNames: ['dependency'], registers: [this.registry] });
-  private readonly dependencyChecked = new Gauge({ name: 'cardinal_dependency_checked_timestamp_seconds', help: 'Last completed dependency probe timestamp.', labelNames: ['dependency'], registers: [this.registry] });
-  private readonly dependencyDuration = new Histogram({ name: 'cardinal_dependency_duration_seconds', help: 'Dependency probe duration.', labelNames: ['dependency'], buckets: [0.01, 0.1, 0.5, 1, 2, 5, 10, 20, 30], registers: [this.registry] });
+  private readonly requests = new Counter({ name: 'cadinal_http_requests_total', help: 'Completed HTTP requests by route template.', labelNames: ['method', 'route', 'status'], registers: [this.registry] });
+  private readonly duration = new Histogram({ name: 'cadinal_http_duration_seconds', help: 'HTTP response duration.', labelNames: ['method', 'route'], buckets: [0.01, 0.05, 0.1, 0.5, 1, 2, 5, 10, 20, 30, 45], registers: [this.registry] });
+  private readonly rpcCalls = new Counter({ name: 'cadinal_rpc_requests_total', help: 'RPC calls including admission failures.', labelNames: ['method', 'result'], registers: [this.registry] });
+  private readonly rpcDuration = new Histogram({ name: 'cadinal_rpc_duration_seconds', help: 'RPC duration including budget admission and release.', labelNames: ['method'], buckets: [0.01, 0.1, 0.5, 1, 2, 5, 8, 12], registers: [this.registry] });
+  private readonly dependencyUp = new Gauge({ name: 'cadinal_dependency_up', help: 'Last completed dependency probe result.', labelNames: ['dependency'], registers: [this.registry] });
+  private readonly dependencyChecked = new Gauge({ name: 'cadinal_dependency_checked_timestamp_seconds', help: 'Last completed dependency probe timestamp.', labelNames: ['dependency'], registers: [this.registry] });
+  private readonly dependencyDuration = new Histogram({ name: 'cadinal_dependency_duration_seconds', help: 'Dependency probe duration.', labelNames: ['dependency'], buckets: [0.01, 0.1, 0.5, 1, 2, 5, 10, 20, 30], registers: [this.registry] });
   constructor(readiness: () => boolean, defaults = true) {
-    new Gauge({ name: 'cardinal_ready', help: 'Cached readiness, including expiry and draining state.', registers: [this.registry], collect() { this.set(readiness() ? 1 : 0); } });
-    if (defaults) collectDefaultMetrics({ register: this.registry, prefix: 'cardinal_' });
+    new Gauge({ name: 'cadinal_ready', help: 'Cached readiness, including expiry and draining state.', registers: [this.registry], collect() { this.set(readiness() ? 1 : 0); } });
+    if (defaults) collectDefaultMetrics({ register: this.registry, prefix: 'cadinal_' });
   }
   http(method: string, route: string, status: number, seconds: number) {
     const labels = { method: methods.has(method) ? method : 'OTHER', route };

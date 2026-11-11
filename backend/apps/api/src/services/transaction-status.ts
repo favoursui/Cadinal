@@ -37,7 +37,7 @@ export function createStatusReader(client: PublicClient = createConfiguredClient
   };
 }
 export const STATUS_TIMEOUT_MS = 15_000;
-export const REQUIRED_CONFIRMATIONS = 3n;
+export const DEFAULT_REQUIRED_CONFIRMATIONS = 3n;
 const HISTORY_TTL_MS = 30 * 60 * 1000;
 const hashPattern = /^0x[0-9a-fA-F]{64}$/;
 function hashEqual(a: string | null, b: string) { return a?.toLowerCase() === b.toLowerCase(); }
@@ -48,7 +48,9 @@ export interface TransactionHistory {
 export class TransactionTracker {
   private readonly history = new Map<Hex, { inclusion: Inclusion; observedAt: number }>();
   private readonly inFlight = new Map<Hex, Promise<Awaited<ReturnType<TransactionTracker['read']>>>>();
-  constructor(private readonly rpc: StatusReader, private readonly now = Date.now, private readonly sharedHistory?: TransactionHistory) {}
+  constructor(private readonly rpc: StatusReader, private readonly now = Date.now, private readonly sharedHistory?: TransactionHistory, private readonly requiredConfirmations = DEFAULT_REQUIRED_CONFIRMATIONS) {
+    if (requiredConfirmations < 1n || requiredConfirmations > 1000n) throw new Error('INVALID_QMS_TX_CONFIRMATIONS');
+  }
   async status(rawHash: string) {
     if (!hashPattern.test(rawHash)) throw new QuoteError('INVALID_TRANSACTION_HASH', 400);
     const hash = rawHash.toLowerCase() as Hex;
@@ -76,7 +78,7 @@ export class TransactionTracker {
     const age = BigInt(Math.floor(this.now() / 1000)) - head.timestamp;
     if (head.number < 0n || age < -15n || age > 120n) throw new QuoteError('STALE_CHAIN_STATE');
     const receipt = await this.rpc.receipt(hash);
-    const base = { hash, chainId: CHAIN_ID, requiredConfirmations: REQUIRED_CONFIRMATIONS.toString(),
+    const base = { hash, chainId: CHAIN_ID, requiredConfirmations: this.requiredConfirmations.toString(),
       finalized: false, replacementDetection: 'unsupported', observedAt: new Date(this.now()).toISOString(),
       headBlock: head.number.toString() };
     const orphan = (inclusion: Inclusion) => ({ ...base, status: 'reorged', confirmations: '0',
@@ -115,7 +117,7 @@ export class TransactionTracker {
       this.history.set(hash, { inclusion: { blockNumber: receipt.blockNumber, blockHash: receipt.blockHash }, observedAt: this.now() });
     }
     return { ...base, observedAt: new Date(this.now()).toISOString(), headBlock: latest.number.toString(),
-      status: receipt.status === 'reverted' ? 'reverted' : confirmations >= REQUIRED_CONFIRMATIONS ? 'confirmed' : 'confirming',
+      status: receipt.status === 'reverted' ? 'reverted' : confirmations >= this.requiredConfirmations ? 'confirmed' : 'confirming',
       confirmations: confirmations.toString(), blockNumber: receipt.blockNumber.toString(), blockHash: receipt.blockHash,
       reorgDetected, previousInclusion: previous && reorgDetected ? { blockNumber: previous.blockNumber.toString(), blockHash: previous.blockHash } : null };
   }

@@ -78,11 +78,11 @@ export class SwapPreparer {
     const pathToken = (address: string) => isNativeQms(address) ? QWAP.tokens[0].address : address;
     const fresh = await this.quotes.quote(original.request, original.quote.venue);
     if (fresh.chainId !== CHAIN_ID || fresh.venue !== original.quote.venue || fresh.router !== original.quote.router ||
-      JSON.stringify(fresh.cardinalFee) !== JSON.stringify(original.quote.cardinalFee) ||
+      JSON.stringify(fresh.cadinalFee) !== JSON.stringify(original.quote.cadinalFee) ||
       !samePath(fresh.path, original.quote.path) || !samePath(fresh.pools, original.quote.pools)) {
       throw new QuoteError('ROUTE_CHANGED_REQUOTE', 409);
     }
-    if (native && (nativeInput && nativeOutput || fresh.venue !== 'qwap' || fresh.router.toLowerCase() !== QWAP.router.toLowerCase() || fresh.cardinalFee || original.quote.cardinalFee)) {
+    if (native && (nativeInput && nativeOutput || fresh.venue !== 'qwap' || fresh.router.toLowerCase() !== QWAP.router.toLowerCase() || fresh.cadinalFee || original.quote.cadinalFee)) {
       throw new QuoteError('NATIVE_ROUTE_UNSUPPORTED', 422);
     }
     for (const quote of [original.quote, fresh]) {
@@ -105,7 +105,7 @@ export class SwapPreparer {
     }
     const minimum = BigInt(fresh.minimumAmountOut) > originalMinimum ? BigInt(fresh.minimumAmountOut) : originalMinimum;
     const amount = BigInt(original.request.amountIn);
-    const fee = fresh.cardinalFee;
+    const fee = fresh.cadinalFee;
     let swapAmount = amount;
     const spender = fee?.executor ?? fresh.router;
     if (fee) {
@@ -140,7 +140,7 @@ export class SwapPreparer {
       ensureFresh();
       // Instructions only. No approval calldata or unlimited allowance is returned.
       return { status: 'approval_required' as const, quoteId, venue: fresh.venue, chainId: CHAIN_ID,
-        ...(fee ? { cardinalFee: fee } : {}),
+        ...(fee ? { cadinalFee: fee } : {}),
         token: fresh.tokenIn, owner: account, spender, amount: amount.toString(),
         currentAllowance: allowance.toString(), resetAllowanceFirst: allowance > 0n,
         refreshQuoteAfterApproval: true, transaction: null };
@@ -191,7 +191,7 @@ export class SwapPreparer {
     if (await this.rpc.blockHash(block) !== fresh.blockHash) throw new QuoteError('BLOCK_REORG');
     ensureFresh();
     return { status: 'prepared' as const, quoteId, venue: fresh.venue, chainId: CHAIN_ID,
-      ...(fee ? { cardinalFee: fee } : {}),
+      ...(fee ? { cadinalFee: fee } : {}),
       recipient: account, amountIn: amount.toString(), quotedAmountOut: fresh.amountOut,
       minimumAmountOut: minimum.toString(), path, pools: fresh.pools,
       deadline: deadline.toString(), expiresAt: fresh.expiresAt,

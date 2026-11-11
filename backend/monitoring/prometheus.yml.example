@@ -6,12 +6,12 @@ global:
 rule_files:
   - /etc/prometheus/alerts.yml
 scrape_configs:
-  - job_name: cardinal-api
+  - job_name: cadinal-api
     metrics_path: /metrics
     scheme: http # Private Railway network only; use HTTPS for public scraping.
     scrape_timeout: 5s
     authorization:
       type: Bearer
-      credentials_file: /etc/prometheus/secrets/cardinal_metrics_token
+      credentials_file: /etc/prometheus/secrets/cadinal_metrics_token
     static_configs:
       - targets: ['api.railway.internal:3001']

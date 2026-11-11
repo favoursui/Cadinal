@@ -47,4 +47,23 @@ Also run `npm run test:contracts` with the pinned compiler. Public-fork tests re
 
 ## Remaining release work
 
-Enable and verify the included GitHub workflow and branch protection, deploy the Railway service and private Redis using [the hosting guide](railway.md), verify shutdown under load, deploy the collector using the included [metrics, alert rules and incident procedures](monitoring.md), configure notification delivery, and test provider outages and Redis recovery in the actual hosting environment. Public Cardinal contract deployment, fee-executor review/verification and registry enablement remain separate work. No mainnet release is implied by these changes.
+Enable and verify the included GitHub workflow and branch protection, deploy the Railway service and private Redis using [the hosting guide](railway.md), verify shutdown under load, deploy the collector using the included [metrics, alert rules and incident procedures](monitoring.md), configure notification delivery, and test provider outages and Redis recovery in the actual hosting environment. Public Cadinal contract deployment, fee-executor review/verification and registry enablement remain separate work. No mainnet release is implied by these changes.
+
+### Cadinal spelling correction
+
+Deploy the frontend and API together: sign-in statements, authentication cookie names,
+fee-response fields, and application event names now use `Cadinal` / `cadinal`.
+Existing sessions require a new sign-in. Frontend transaction history still reads the
+legacy browser key and writes subsequent records under the corrected name.
+
+Update monitoring dashboards and external rules to the `cadinal_` metric prefix.
+Apply the updated Redis prefix configuration consistently to all API instances;
+old quotes and authentication sessions are not migrated and must expire normally.
+The Compose project is now `cadinal`: stop the previous project before starting it
+on the same port, and explicitly migrate or reuse its Redis volume if preserving
+stored data is required. Do not delete existing volumes as part of this rename.
+
+Contract source names have changed. Rebuild contract artifacts and reverify any
+executor deployment against its actual deployed bytecode before enabling fee routes.
+Renaming source files does not rename or redeploy existing on-chain contracts.
+Historical deployment evidence remains unchanged.

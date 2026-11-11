@@ -12,7 +12,7 @@ interface ExecutorRouter {
 
 /// @notice Experimental standard-ERC20 V2 executor. Not audited or deployed publicly.
 /// @dev Immutable fee, treasury and code-pinned allowlists. No admin, upgrades or arbitrary calls.
-contract CardinalSwapExecutor {
+contract CadinalSwapExecutor {
     uint16 public constant MAX_FEE_BPS = 50;
     uint16 public immutable feeBps;
     address public immutable treasury;

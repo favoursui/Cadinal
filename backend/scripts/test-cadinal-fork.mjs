@@ -81,12 +81,12 @@ try {
   const pair = await client.readContract({address:factory,abi:factoryAbi,functionName:'getPair',args:[wrapped,usdc]});
   const originalPair = await client.readContract({address:QWAP.factory,abi:factoryAbi,functionName:'getPair',args:[wrapped,usdc]});
   assert.notEqual(pair.toLowerCase(),originalPair.toLowerCase());
-  const config = {id:'cardinal',name:'Cardinal',router,factory,
+  const config = {id:'cadinal',name:'Cadinal',router,factory,
     routerHash:keccak256(await client.getCode({address:router})),factoryHash:keccak256(await client.getCode({address:factory})),
     wrappedGetter:'WETH',tokens:QWAP.tokens};
   // Fee execution exists only on this localhost fork; public registry stays direct.
-  const executorArtifact = JSON.parse(readFileSync(new URL('../contracts/out/CardinalSwapExecutor.sol/CardinalSwapExecutor.json', import.meta.url)));
-  assert.equal(executorArtifact.metadata.sources['src/CardinalSwapExecutor.sol'].keccak256,keccak256(readFileSync(new URL('../contracts/src/CardinalSwapExecutor.sol',import.meta.url))),'Rebuild executor artifact after source changes');
+  const executorArtifact = JSON.parse(readFileSync(new URL('../contracts/out/CadinalSwapExecutor.sol/CadinalSwapExecutor.json', import.meta.url)));
+  assert.equal(executorArtifact.metadata.sources['src/CadinalSwapExecutor.sol'].keccak256,keccak256(readFileSync(new URL('../contracts/src/CadinalSwapExecutor.sol',import.meta.url))),'Rebuild executor artifact after source changes');
   const treasury = getAddress(accounts[1]);
   const executorDeployment = await receipt(await wallet.deployContract({abi:executorArtifact.abi,bytecode:executorArtifact.bytecode.object,
     args:[treasury,10,[QWAP.router],QWAP.tokens.map(token=>token.address)]}));
@@ -102,7 +102,7 @@ try {
   };
   const request = {chainId:19480,tokenIn:wrapped,tokenOut:usdc,amountIn:'100000000000000000',slippageBps:50};
   const results=[];
-  for (const venue of ['cardinal','qwap']) {
+  for (const venue of ['cadinal','qwap']) {
     let response=await post('/v1/quotes',request);
     assert.equal(response.coverage.complete,true);
     assert.equal(response.quotes.length,2);
@@ -110,8 +110,8 @@ try {
     assert.equal(response.quotes[0].venue,'qwap','Local seed intentionally gives QWAP the better rate');
     assert.equal(response.quotes[0].bestAvailablePrice,true);
     let selected=response.quotes.find(q=>q.venue===venue);
-    const expectedRouter=venue==='cardinal'?router:QWAP.router;
-    const expectedSpender=venue==='cardinal'?router:executor;
+    const expectedRouter=venue==='cadinal'?router:QWAP.router;
+    const expectedSpender=venue==='cadinal'?router:executor;
     const treasuryBefore=await client.readContract({address:wrapped,abi:erc20Abi,functionName:'balanceOf',args:[treasury]});
     const approval=await post('/v1/transactions/prepare',{quoteId:selected.quoteId,wallet:account});
     assert.equal(approval.status,'approval_required');
@@ -126,7 +126,7 @@ try {
     assert.equal(prepared.transaction.to.toLowerCase(),expectedSpender.toLowerCase());
     const before=await balance(usdc);
     const tx=prepared.transaction;
-    if (venue === 'cardinal') {
+    if (venue === 'cadinal') {
       const latest=await client.getBlock();
       await client.request({method:'evm_setNextBlockTimestamp',params:[Number(latest.timestamp)+1]});
     }
@@ -137,15 +137,15 @@ try {
     const feePaid=await client.readContract({address:wrapped,abi:erc20Abi,functionName:'balanceOf',args:[treasury]})-treasuryBefore;
     assert.equal(feePaid,venue==='qwap'?BigInt(request.amountIn)*10n/10000n:0n);
     if(venue==='qwap') {
-      assert.equal(prepared.cardinalFee.amount,feePaid.toString());
+      assert.equal(prepared.cadinalFee.amount,feePaid.toString());
       assert.equal(await client.readContract({address:wrapped,abi:erc20Abi,functionName:'balanceOf',args:[executor]}),0n);
       assert.equal(await client.readContract({address:wrapped,abi:erc20Abi,functionName:'allowance',args:[executor,QWAP.router]}),0n);
     }
-    results.push({selectedVenue:venue,router:expectedRouter,received:received.toString(),cardinalFeePaid:feePaid.toString()});
+    results.push({selectedVenue:venue,router:expectedRouter,received:received.toString(),cadinalFeePaid:feePaid.toString()});
   }
   // Add to the seeded pool through the exact unsigned API transaction.
   const lpBeforeDeposit = await client.readContract({address:pair,abi:erc20Abi,functionName:'balanceOf',args:[account]});
-  const depositRequest = {chainId:19480,venue:'cardinal',tokenA:usdc,tokenB:wrapped,
+  const depositRequest = {chainId:19480,venue:'cadinal',tokenA:usdc,tokenB:wrapped,
     amountADesired:'1000000',amountBDesired:'1000000000000000000',slippageBps:50,wallet:account};
   const depositApproval = await post('/v1/liquidity/add/prepare',depositRequest);
   assert.equal(depositApproval.status,'approval_required');
@@ -155,11 +155,11 @@ try {
     assert.equal(approval.amount,approval.token.toLowerCase()===wrapped.toLowerCase()?depositRequest.amountBDesired:depositRequest.amountADesired);
     await receipt(await wallet.writeContract({address:approval.token,abi:erc20Abi,functionName:'approve',args:[router,BigInt(approval.amount)]}));
   }
-  for (const venue of ['cardinal','qwap']) {
+  for (const venue of ['cadinal','qwap']) {
     const response = await app.inject(`/v1/wallets/${account}/${venue}?token=${wrapped}`);
     assert.equal(response.statusCode,200,response.body);
     const state = response.json();
-    const expectedSpender = venue === 'cardinal' ? router : QWAP.router;
+    const expectedSpender = venue === 'cadinal' ? router : QWAP.router;
     assert.equal(state.spender.toLowerCase(),expectedSpender.toLowerCase());
     const blockNumber = BigInt(state.blockNumber);
     assert.equal(state.balance,(await client.readContract({address:wrapped,abi:erc20Abi,functionName:'balanceOf',args:[account],blockNumber})).toString());
@@ -185,7 +185,7 @@ try {
   // Verify the liquidity provider can redeem its shares after trading.
   const lp=await client.readContract({address:pair,abi:erc20Abi,functionName:'balanceOf',args:[account]});
   assert.ok(lp>0n);
-  const positionUrl = `/v1/pools/cardinal?tokenA=${wrapped}&tokenB=${usdc}&wallet=${account}`;
+  const positionUrl = `/v1/pools/cadinal?tokenA=${wrapped}&tokenB=${usdc}&wallet=${account}`;
   const positionResponse = await app.inject(positionUrl);
   assert.equal(positionResponse.statusCode,200,positionResponse.body);
   const poolState = positionResponse.json();
@@ -197,7 +197,7 @@ try {
   const supply = await client.readContract({address:pair,abi:erc20Abi,functionName:'totalSupply',blockNumber:poolBlock});
   assert.equal(poolState.position.estimatedAmount0,(lp*reserves[0]/supply).toString());
   assert.equal(poolState.position.estimatedAmount1,(lp*reserves[1]/supply).toString());
-  const removalRequest = {chainId:19480,venue:'cardinal',tokenA:wrapped,tokenB:usdc,liquidity:lp.toString(),slippageBps:50,wallet:account};
+  const removalRequest = {chainId:19480,venue:'cadinal',tokenA:wrapped,tokenB:usdc,liquidity:lp.toString(),slippageBps:50,wallet:account};
   const removalApproval = await post('/v1/liquidity/remove/prepare',removalRequest);
   assert.equal(removalApproval.status,'approval_required');
   assert.equal(removalApproval.token.toLowerCase(),pair.toLowerCase());
@@ -220,7 +220,7 @@ try {
   assert.equal(withdrawn.statusCode,200,withdrawn.body);
   assert.equal(withdrawn.json().position.lpBalance,'0');
   report = {status:'passed',scope:'localhost fork only',forkBlock:metadata.forkedNetwork.forkBlockNumber,
-    localDeployment:{factory,router,pair,executor,treasury},checks:['separate Cardinal pools','real WQMS and USDC liquidity','same-block exchange quotes','price ranking without Cardinal preference','selected-venue approvals','selected-venue simulation and swaps','LP withdrawal','block-pinned LP position API','simulated unsigned withdrawal API','simulated unsigned deposit API','deposit caps and remaining allowances','venue-bound wallet balances and allowances','QWAP executor input fee to treasury','no retained executor funds or router approval'],swaps:results};
+    localDeployment:{factory,router,pair,executor,treasury},checks:['separate Cadinal pools','real WQMS and USDC liquidity','same-block exchange quotes','price ranking without Cadinal preference','selected-venue approvals','selected-venue simulation and swaps','LP withdrawal','block-pinned LP position API','simulated unsigned withdrawal API','simulated unsigned deposit API','deposit caps and remaining allowances','venue-bound wallet balances and allowances','QWAP executor input fee to treasury','no retained executor funds or router approval'],swaps:results};
 } finally {
   if(app) await app.close();
   await client.request({method:'anvil_removeBlockTimestampInterval'});

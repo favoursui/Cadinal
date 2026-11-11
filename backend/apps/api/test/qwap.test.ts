@@ -303,7 +303,7 @@ test('pool API validates query and configured venues and sanitizes RPC failures'
     assert.equal(result.headers['cache-control'], 'no-store');
     assert.equal((await app.inject(`${url}&router=${lpWallet}`)).statusCode, 400);
     assert.equal((await app.inject(`${url}&wallet=invalid`)).statusCode, 400);
-    assert.equal((await app.inject(url.replace('/qwap?', '/cardinal?'))).statusCode, 422);
+    assert.equal((await app.inject(url.replace('/qwap?', '/cadinal?'))).statusCode, 422);
   } finally { await app.close(); }
   const disabled = await buildApp();
   try { assert.equal((await disabled.inject(url)).statusCode, 503); } finally { await disabled.close(); }
@@ -370,7 +370,7 @@ test('wallet HTTP binds allowance to registered venue and rejects caller spender
     assert.deepEqual((await app.inject('/v1/capabilities')).json().operations.walletReads,{enabled:true,venues:['qwap']});
     assert.equal((await app.inject(`${url}&spender=${lpWallet}`)).statusCode,400);
     assert.equal((await app.inject(`${url}&token=${request.tokenOut}`)).statusCode,400);
-    assert.equal((await app.inject(url.replace('/qwap?','/cardinal?'))).statusCode,422);
+    assert.equal((await app.inject(url.replace('/qwap?','/cadinal?'))).statusCode,422);
   }finally{await app.close();}
   const disabled=await buildApp();try{assert.equal((await disabled.inject(url)).statusCode,503);}finally{await disabled.close();}
   const broken=await buildApp({wallets:[new QwapQuotes(reader({chainId:async()=>{throw new Error('private provider details');}}))]});
@@ -411,8 +411,8 @@ test('executor quotes use net input, disclose input fee and prepare gross approv
   const adapter = new QwapQuotes(feeReader(), () => time, {...QWAP_VENUE, executor: executorConfig});
   const result = await adapter.quote(request);
   assert.equal(result.amountIn, '1000000');
-  assert.equal(result.cardinalFee?.amount, '1000');
-  assert.equal(result.cardinalFee?.netAmountIn, '999000');
+  assert.equal(result.cadinalFee?.amount, '1000');
+  assert.equal(result.cadinalFee?.netAmountIn, '999000');
   assert.ok(BigInt(result.amountOut) < expected);
   let allowance = 0n;
   const app = await buildApp({quotes:adapter,now:()=>time,execution:{
@@ -436,7 +436,7 @@ test('executor quotes use net input, disclose input fee and prepare gross approv
     assert.equal(approval.json().spender,executorConfig.address);assert.equal(approval.json().amount,'1000000');
     allowance = 1000000n;
     const tx = await prepare();assert.equal(tx.statusCode,200,tx.body);assert.equal(tx.json().status,'prepared');
-    assert.equal(tx.json().cardinalFee.treasury,lpWallet);
+    assert.equal(tx.json().cadinalFee.treasury,lpWallet);
   } finally {await app.close();}
 });
 test('executor identity, immutable fee and router/token allowlists must match configuration',async()=>{

@@ -63,3 +63,12 @@ test('production configuration requires Redis and explicit bounded proxy trust',
   assert.throws(() => readRuntimeConfig({ HOST: 'not-an-ip' }), /INVALID_HOST/);
   assert.throws(() => readRuntimeConfig({ REDIS_URL: 'https://secret.example' }), /INVALID_REDIS_URL/);
 });
+
+test('transaction confirmation environment count defaults to three and rejects invalid values', () => {
+  assert.equal(readRuntimeConfig({}).transactionConfirmations, 3);
+  assert.equal(readRuntimeConfig({QMS_TX_CONFIRMATIONS:'1'}).transactionConfirmations, 1);
+  assert.equal(readRuntimeConfig({QMS_TX_CONFIRMATIONS:'1000'}).transactionConfirmations, 1000);
+  for (const value of ['', '0', '-1', '1.5', 'NaN', ' 3', '1001']) {
+    assert.throws(() => readRuntimeConfig({QMS_TX_CONFIRMATIONS:value}), /INVALID_QMS_TX_CONFIRMATIONS/);
+  }
+});
