@@ -1,0 +1,7 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Cadinal first pool</title><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head><body><main>
+<h1>Create the QMS / USDC pool</h1><p>QMS Testnet · Chain 19480</p>
+<section><h2>Deposit 20 QMS + 10 USDC</h2><p>Initial ratio: 1 QMS = 0.50 USDC. QMS is wrapped into WQMS by the router. LP tokens go to your wallet below.</p><p>Wallet: <code id="wallet"></code></p><p>Router: <code id="router"></code></p><p>Approval is limited to 10 USDC. Gas is paid in addition to the 20 QMS. The router has no minimum-LP guarantee; the displayed LP amount is a simulation estimate. The pool permanently locks its standard minimum liquidity.</p></section>
+<section><label>Wallet <select id="wallets"></select></label><button id="connect" disabled>Connect funded wallet</button><p id="account">Not connected</p><button id="refresh">Check balances and pool</button><p id="balances"></p></section>
+<p id="notice" role="status"></p><div id="steps"></div>
+<section><p id="result" role="status"></p><button id="download" disabled>Download pool evidence</button></section>
+</main></body></html>

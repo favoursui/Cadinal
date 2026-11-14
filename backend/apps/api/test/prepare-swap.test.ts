@@ -188,3 +188,27 @@ test('fee route refresh cannot replace executor, treasury, fee or switch to a di
     await assert.rejects(service.prepare(id,wallet),errorCode('ROUTE_CHANGED_REQUOTE'));
   }
 });
+
+test('custom swap deadlines are encoded in calldata and bounded before RPC work', async () => {
+  for (const seconds of [60, 120, 1800]) {
+    const {service,id}=setup();
+    const result=await service.prepare(id,wallet,seconds);
+    assert.equal(result.status,'prepared');
+    if(result.status!=='prepared')return assert.fail();
+    const expected=BigInt(time/1000+seconds);
+    assert.equal(result.deadline,expected.toString());
+    const decoded=decodeFunctionData({abi:swapAbi,data:result.transaction.data});
+    assert.equal(decoded.args[decoded.args.length-1],expected);
+  }
+  for(const seconds of [0,59,1801,120.5,NaN,Infinity]) {
+    const {service,id}=setup();
+    await assert.rejects(service.prepare(id,wallet,seconds),errorCode('INVALID_SWAP_DEADLINE'));
+  }
+});
+test('HTTP rejects out-of-range swap deadlines', async t => {
+  const app=await buildApp();t.after(()=>app.close());
+  for(const seconds of [0,59,1801,120.5]) {
+    const response=await app.inject({method:'POST',url:'/v1/transactions/prepare',payload:{quoteId:'11111111-1111-4111-8111-111111111111',wallet,deadlineSeconds:seconds}});
+    assert.equal(response.statusCode,400);
+  }
+});

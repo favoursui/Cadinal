@@ -53,7 +53,8 @@ export class SwapPreparer {
   private active = 0;
   constructor(private readonly store: QuoteRepository, private readonly quotes: Pick<QwapQuotes, 'quote'>,
     private readonly rpc: ExecutionReader, private readonly now = Date.now) {}
-  async prepare(quoteId: string, wallet: string) {
+  async prepare(quoteId: string, wallet: string, deadlineSeconds = 120) {
+    if (!Number.isInteger(deadlineSeconds) || deadlineSeconds < 60 || deadlineSeconds > 1800) throw new QuoteError('INVALID_SWAP_DEADLINE', 400);
     let account: Address;
     try { account = getAddress(wallet); } catch { throw new QuoteError('INVALID_WALLET', 400); }
     if (account === zeroAddress) throw new QuoteError('INVALID_WALLET', 400);
@@ -61,7 +62,7 @@ export class SwapPreparer {
     if (this.active >= 2) throw new QuoteError('PREPARATION_CAPACITY_EXCEEDED');
     this.active++;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const work = this.build(original, account, quoteId).finally(() => { this.active--; });
+    const work = this.build(original, account, quoteId, deadlineSeconds).finally(() => { this.active--; });
     try {
       return await Promise.race([work, new Promise<never>((_resolve, reject) => {
         timer = setTimeout(() => reject(new QuoteError('PREPARATION_TIMEOUT')), PREPARE_TIMEOUT_MS);
@@ -71,7 +72,7 @@ export class SwapPreparer {
       throw new QuoteError('PREPARATION_UNAVAILABLE');
     } finally { clearTimeout(timer); }
   }
-  private async build(original: QuoteRecord, account: Address, quoteId: string) {
+  private async build(original: QuoteRecord, account: Address, quoteId: string, deadlineSeconds: number) {
     const started = this.now();
     const nativeInput = isNativeQms(original.request.tokenIn), nativeOutput = isNativeQms(original.request.tokenOut);
     const native = nativeInput || nativeOutput;
@@ -145,7 +146,7 @@ export class SwapPreparer {
         currentAllowance: allowance.toString(), resetAllowanceFirst: allowance > 0n,
         refreshQuoteAfterApproval: true, transaction: null };
     }
-    const deadline = BigInt(Math.floor(this.now() / 1000) + 120);
+    const deadline = BigInt(Math.floor(this.now() / 1000) + deadlineSeconds);
     const path = fresh.path.map(address => getAddress(address));
     const tx: UnsignedSwap = { account, to: spender, value: nativeInput ? amount : 0n,
       data: fee

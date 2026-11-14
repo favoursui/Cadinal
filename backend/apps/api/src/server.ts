@@ -5,7 +5,7 @@ import { readRuntimeConfig } from './config/runtime.js';
 import { parseCorsOrigin } from './config/cors.js';
 import { ReadinessMonitor } from './services/readiness.js';
 import { createRedis, RedisQuoteStore, RedisTransactionHistory } from './services/redis-state.js';
-import { QWAP } from './adapters/qwap-registry.js';
+import { configuredVenues } from './config/venues.js';
 import { createAdditionReader } from './services/prepare-addition.js';
 import { createConfiguredClient, readNetworkConfig, verifyConfiguredChain } from './config/network.js';
 import { createRemovalReader } from './services/prepare-removal.js';
@@ -15,6 +15,7 @@ import { createExecutionReader } from './services/prepare-swap.js';
 import { VenueQuotes } from './services/venue-quotes.js';
 import { createStatusReader, TransactionTracker } from './services/transaction-status.js';
 async function start() {
+  const venues = configuredVenues();
   if(process.env.WALLET_AUTH_ENABLED!==undefined&&!['true','false'].includes(process.env.WALLET_AUTH_ENABLED))throw new Error('INVALID_WALLET_AUTH_ENABLED');
   const port = process.env.PORT ?? '3001';
   if (!/^[0-9]{1,5}$/.test(port) || Number(port) < 1 || Number(port) > 65535) throw new Error('Invalid PORT');
@@ -24,14 +25,14 @@ async function start() {
   if (process.env.SWAP_PREPARATION_ENABLED !== undefined && !['true', 'false'].includes(process.env.SWAP_PREPARATION_ENABLED)) {
     throw new Error('SWAP_PREPARATION_ENABLED must be true or false');
   }
-  if (process.env.SWAP_PREPARATION_ENABLED === 'true' && process.env.QWAP_QUOTES_ENABLED !== 'true') {
-    throw new Error('Swap preparation requires QWAP_QUOTES_ENABLED=true');
+  if (process.env.SWAP_PREPARATION_ENABLED === 'true' && venues.length === 0) {
+    throw new Error('Swap preparation requires an enabled quote venue');
   }
   if (process.env.LIQUIDITY_PREPARATION_ENABLED !== undefined && !['true', 'false'].includes(process.env.LIQUIDITY_PREPARATION_ENABLED)) {
     throw new Error('LIQUIDITY_PREPARATION_ENABLED must be true or false');
   }
-  if (process.env.LIQUIDITY_PREPARATION_ENABLED === 'true' && process.env.QWAP_QUOTES_ENABLED !== 'true') {
-    throw new Error('Liquidity preparation requires QWAP_QUOTES_ENABLED=true');
+  if (process.env.LIQUIDITY_PREPARATION_ENABLED === 'true' && venues.length === 0) {
+    throw new Error('Liquidity preparation requires an enabled quote venue');
   }
   const runtime = readRuntimeConfig();
   const corsOrigin = process.env.CORS_ORIGIN ?? '';
@@ -44,7 +45,7 @@ async function start() {
   const budget = redis ? new RedisRpcBudget(redis, runtime.redisPrefix, runtime.rpcLimits) : undefined;
   const rpcClient = createConfiguredClient(process.env, budget, metrics);
   const quoteReader = createQwapReader(rpcClient);
-  const qwap = new QwapQuotes(quoteReader);
+  const adapters = venues.map(venue => new QwapQuotes(quoteReader, Date.now, venue));
   readiness = new ReadinessMonitor(async () => {
     const checks = await Promise.allSettled([
       metrics.dependency('rpc', async () => {
@@ -52,9 +53,9 @@ async function start() {
         const block = await quoteReader.block();
         const age = BigInt(Math.floor(Date.now() / 1000)) - block.timestamp;
         if (age < -15n || age > 120n) throw new Error('STALE_RPC');
-        if (process.env.QWAP_QUOTES_ENABLED === 'true') {
-          const identities = [{ address: QWAP.router, codeHash: QWAP.routerHash },
-            { address: QWAP.factory, codeHash: QWAP.factoryHash }, ...QWAP.tokens];
+        if (venues.length > 0) {
+          const identities = [...new Map(venues.flatMap(venue => [{ address: venue.router, codeHash: venue.routerHash },
+            { address: venue.factory, codeHash: venue.factoryHash }, ...venue.tokens]).map(item => [item.address.toLowerCase(), item])).values()];
           const hashes = await Promise.allSettled(identities.map(async item => {
             if (await quoteReader.codeHash(item.address, block.number) !== item.codeHash) throw new Error('IDENTITY_MISMATCH');
           }));
@@ -74,7 +75,7 @@ async function start() {
       ...(redis ? { redis, redisPrefix: runtime.redisPrefix, quoteStore: new RedisQuoteStore(redis, runtime.redisPrefix) } : {}),
       ...(process.env.LIQUIDITY_PREPARATION_ENABLED === 'true' ? { removalExecution: createRemovalReader(rpcClient), additionExecution: createAdditionReader(rpcClient) } : {}),
       tracker: new TransactionTracker(createStatusReader(rpcClient), Date.now, redis ? new RedisTransactionHistory(redis, runtime.redisPrefix) : undefined, BigInt(runtime.transactionConfirmations)),
-      ...(process.env.QWAP_QUOTES_ENABLED === 'true' ? { quotes: new VenueQuotes(quoteReader, [qwap]), pools: [qwap], wallets: [qwap] } : {}),
+      ...(adapters.length > 0 ? { quotes: new VenueQuotes(quoteReader, adapters), pools: adapters, wallets: adapters } : {}),
       ...(process.env.SWAP_PREPARATION_ENABLED === 'true' ? { execution: createExecutionReader(rpcClient), nativeExecution: createNativeReader(rpcClient) } : {}),
     });
     app.addHook('onClose', async () => { await readiness?.close(); redis?.disconnect(); });

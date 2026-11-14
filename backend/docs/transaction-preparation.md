@@ -59,3 +59,12 @@ Malformed, future, expired or overlong refreshed quote time windows are rejected
 ## Optional fee executor
 
 A verified server-side venue configuration may select Cadinal's experimental fee executor. Quotes disclose the input fee and net amount; preparation binds those terms, requests gross approval to the executor, and simulates the downstream net swap. The public registry remains direct-router. See [executor behavior and limitations](swap-executor.md).
+
+### Custom swap deadline
+
+`POST /v1/transactions/prepare` accepts optional `deadlineSeconds`, an integer from
+60 to 1800. Omitting it keeps the 120-second default. The backend calculates the
+absolute deadline when constructing the swap, embeds it in router/executor
+calldata and simulates that same transaction. Time spent confirming in the wallet
+counts toward the deadline. Quote expiry remains 15 seconds; this setting does
+not extend a quote, an approval, a wrap/unwrap, or a liquidity deadline.

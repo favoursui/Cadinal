@@ -1,0 +1,10 @@
+{
+  "chainId": 19480,
+  "deployer": "0x3838043759e7036AfcAd3bA45Ad8b543dE6BbE51",
+  "owners": [
+    "0x3838043759e7036AfcAd3bA45Ad8b543dE6BbE51",
+    "0xe696C651d61A8d62aABFE899bEa5D1Af193E01C6",
+    "0x5Afa0Bc9F114E599f04f0141B3AD1199153EA1bb"
+  ],
+  "threshold": 2
+}

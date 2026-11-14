@@ -1,3 +1,4 @@
+import { PoolCatalog, type PoolCatalogAdapter } from './services/pool-catalog.js';
 import { registerWalletAuth, redisAuthStore } from './services/wallet-auth.js';
 import { NativePreparer } from './services/prepare-native.js';
 import type { NativeReader, NativeRequest } from './services/prepare-native.js';
@@ -40,7 +41,7 @@ export interface AppOptions {
   rateLimitMax?: number;
   quotes?: QuoteSource;
   wallets?: readonly Pick<QwapQuotes, 'venueId' | 'walletToken'>[];
-  pools?: readonly Pick<QwapQuotes, 'venueId' | 'pool'>[];
+  pools?: readonly PoolCatalogAdapter[];
   execution?: ExecutionReader;
   nativeExecution?: NativeReader;
   removalExecution?: ExecutionReader;
@@ -58,6 +59,7 @@ export async function buildApp(options: AppOptions = {}) {
   if (wallets.size !== (options.wallets?.length ?? 0) || wallets.size > 4) throw new Error('Invalid wallet adapter registry');
   const pools = new Map((options.pools ?? []).map(adapter => [adapter.venueId, adapter]));
   if (pools.size !== (options.pools?.length ?? 0) || pools.size > 4) throw new Error('Invalid pool adapter registry');
+  const catalog = new PoolCatalog(pools.get('cadinal'));
   if (options.execution && !options.quotes) throw new Error('Transaction preparation requires quotes');
   const addition = options.additionExecution ? new AdditionPreparer(options.pools ?? [], options.additionExecution, options.now) : undefined;
   const removal = options.removalExecution ? new RemovalPreparer(options.pools ?? [], options.removalExecution, options.now) : undefined;
@@ -141,6 +143,19 @@ export async function buildApp(options: AppOptions = {}) {
     const adapter = wallets.get(request.params.venue);
     if (!adapter) return reply.code(422).send({ error: 'UNSUPPORTED_VENUE' });
     try { return await adapter.walletToken(request.query.token, request.params.wallet); }
+    catch (error) {
+      if (error instanceof QuoteError) return reply.code(error.status).send({ error: error.code });
+      throw error;
+    }
+  });
+  app.get<{ Querystring: { wallet?: string; cursor?: string } }>('/v1/liquidity/pools', {
+    config: { rateLimit: { max: 10, timeWindow: '1 minute' } },
+    schema: { querystring: { type: 'object', additionalProperties: false, properties: {
+      wallet: { type: 'string', pattern: '^0x[0-9a-fA-F]{40}$' },
+      cursor: { type: 'string', pattern: '^(0|[1-9][0-9]{0,2})$' },
+    } } },
+  }, async (request, reply) => {
+    try { return await catalog.list(request.query.wallet, request.query.cursor === undefined ? 0 : Number(request.query.cursor)); }
     catch (error) {
       if (error instanceof QuoteError) return reply.code(error.status).send({ error: error.code });
       throw error;
@@ -243,18 +258,19 @@ export async function buildApp(options: AppOptions = {}) {
       throw error;
     }
   });
-  app.post<{ Body: { quoteId: string; wallet: string } }>('/v1/transactions/prepare', {
+  app.post<{ Body: { quoteId: string; wallet: string; deadlineSeconds?: number } }>('/v1/transactions/prepare', {
     config: { rateLimit: { max: 10, timeWindow: '1 minute' } },
     schema: { body: {
       type: 'object', additionalProperties: false, required: ['quoteId', 'wallet'],
       properties: {
         quoteId: { type: 'string', pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$' },
+        deadlineSeconds: { type: 'integer', minimum: 60, maximum: 1800 },
         wallet: { type: 'string', pattern: '^0x[0-9a-fA-F]{40}$' },
       },
     } },
   }, async (request, reply) => {
     if (!preparer) return reply.code(503).send({ error: 'TRANSACTION_PREPARATION_DISABLED' });
-    try { return await preparer.prepare(request.body.quoteId, request.body.wallet); }
+    try { return await preparer.prepare(request.body.quoteId, request.body.wallet, request.body.deadlineSeconds); }
     catch (error) {
       if (error instanceof QuoteError) return reply.code(error.status).send({ error: error.code });
       throw error;

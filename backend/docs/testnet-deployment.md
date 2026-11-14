@@ -1,6 +1,6 @@
 # Cadinal public testnet deployment preparation
 
-Status: unsigned planner implemented; public deployer and fee authority remain unset. Nothing has been publicly deployed. This tooling rejects mainnet and contains no signing or broadcasting code.
+Status: the AMM unsigned planner and local browser-wallet deployment page are implemented. The public deployer and three proposed multisig owners are recorded in [the Safe configuration](deployment/safe-owners.qms-testnet.json); the Safe has completed its two-owner control test; preserve the downloaded verification evidence. Follow [Safe testnet deployment](safe-testnet-deployment.md) first. The AMM factory and router still require wallet-approved deployment. The AMM planner rejects mainnet and contains no signing or broadcasting code. The separate localhost Safe tool asks the browser wallet to sign each user-approved transaction.
 
 ## Tower research and decision boundary
 
@@ -12,7 +12,7 @@ Reviewed Tower's official documentation on 2026-10-30:
 
 The reviewed pages do not establish Tower's actual factory fee authority, multisig owners/threshold, upgrade admin, or verified deployment procedure. Do not copy sample addresses into Cadinal's registry or infer that Tower has a particular multisig configuration. Cadinal currently uses direct selected-venue routers, whereas Tower documents an executor; adding an executor requires separate design and security review.
 
-Our proposed fee-authority policy is a separate reviewed multisig, with protocol fees initially disabled. This is a Cadinal recommendation, not an assertion about Tower. No signer set, threshold or admin address has been chosen. A deployed contract having code does not prove it is a safe multisig. Verify its implementation, owners, threshold, modules/guards, signer custody and chain deployment separately before release.
+Our proposed fee-authority policy is a separate reviewed multisig, with protocol fees initially disabled. This is a Cadinal recommendation, not an assertion about Tower. Three public owners and a threshold of two have now been selected; the Safe deployment and two participating owners have been verified by the control-test tool; independent key custody remains a separate review. A deployed contract having code does not prove it is a safe multisig. Verify its implementation, owners, threshold, modules/guards, signer custody and chain deployment separately before release.
 
 ## Prepare a reviewable plan
 
@@ -24,7 +24,7 @@ npm run deployment:plan -- --config /path/to/public-config.json --out /path/to/n
 
 The command verifies the pinned upstream package versions/licenses and three creation-code hashes, then checks the fixed QMS testnet RPC chain ID and recent block. It verifies wrapped-native runtime identity, requires code at the nominated authority, rejects code at the deployer (only ordinary EOA CREATE supported), checks the configured nonce against both snapshot and pending nonce, rejects existing code at the predicted contract addresses, checks a nonzero gas balance, and rechecks the snapshot hash.
 
-The result contains exact factory and router constructor calldata, predicted CREATE addresses, sequential nonces, authority, wrapped-native address, pinned creation-code hashes and block evidence. It refuses to overwrite an existing plan. No actual-address plan can be produced until Cadinal's addresses are provided. `npm run test:deployment` validates deterministic planning and rejection of invalid configuration/artifact changes using clearly synthetic addresses locally.
+The result contains exact factory and router constructor calldata, predicted CREATE addresses, sequential nonces, authority, wrapped-native address, pinned creation-code hashes and block evidence. It refuses to overwrite an existing plan. Plans use the supplied public deployer and verified Safe addresses. `npm run test:deployment` validates deterministic planning and rejection of invalid configuration/artifact changes using clearly synthetic addresses locally.
 
 This is a preflight, not deployment authorization or a complete funding check. Gas estimation/fees, signer review, multisig semantics, reproducible source verification, GPL release obligations and final wrapped-native behavior review remain outstanding. Runtime checks attest to one RPC snapshot; obtain independent evidence before broadcast. Any intervening deployer transaction changes predicted addresses. Regenerate and review the plan if nonce/network state changes. Submit factory first, verify its successful deployment and runtime/state, then submit the router at the planned next nonce. Do not submit the router after a failed factory deployment.
 
@@ -58,3 +58,45 @@ npm run test:deployment-local
 This integration test requires a localhost Anvil instance, uses unlocked local accounts without private keys, and restores its snapshot. It deploys a one-byte dummy STOP contract as both authority and wrapped-address fixture, followed by the exact pinned factory/router. The dummy is neither a multisig nor a wrapped token and must never be used as a public configuration. The test verifies actual creation transactions, runtime constructor comparison and initial state. It passed locally; no public deployment has occurred. Stop Anvil afterward.
 
 `npm run check` includes the offline planner/verifier regression suites, covering tampered plans, wrong network, confirmation depth, missing or mismatched code, wrong transaction data, reverted creation, incorrect admin/linkage, existing pairs and reorgs. The current checks passed 75 backend tests and seven deployment-tool tests, plus type checking and compilation.
+
+## Deploy through the local browser wallet page
+
+With the reviewed AMM plan, original Safe plan, and successful control-test evidence:
+
+```sh
+npm run deployment:serve -- --plan contracts/artifacts/cadinal-amm-plan.json --safe-plan contracts/artifacts/cadinal-safe-plan.json --control-evidence /home/favour/Downloads/cadinal-safe-control-verification.json
+```
+
+Open `http://127.0.0.1:18742`. Connect the original funded deployer on QMS Testnet. Deploy the factory first and wait for its receipt, runtime, initial state, and three confirmations to verify. Then deploy the router. Click **Verify factory and router** and download `cadinal-amm-verification.json` before creating any pool.
+
+The server only prepares unsigned transactions and reads chain state. Each preflight reconstructs the pinned plan, revalidates the Safe control transaction and current Safe configuration, checks nonce/balance/wrapped-native identity, simulates creation and estimates gas. Prepared transactions expire after 30 seconds before the wallet prompt. Wallet confirmation delays may still require a fresh attempt if the transaction is rejected; recover any uncertain submission by hash instead of resending. Browser reloads preserve submitted hashes and uncertain state. No private keys are requested.
+
+Avoid unrelated deployer transactions between these two creations: they change the predicted addresses. A failed creation consumes a nonce and requires a newly reviewed recovery plan. No registry update, source verification, liquidity deposit, or protocol-fee activation is performed by this page. The factory's fee authority is assigned to the Safe by its constructor, while the initial protocol-fee recipient remains zero.
+
+## Public Cadinal deployment status
+
+Factory and router passed on-chain verification and both are fully source-verified on QMS Explorer. See `docs/evidence/cadinal-amm-testnet.json` and `docs/evidence/cadinal-amm-source-verification.json`. The original deployment evidence retains the limitations recorded at its creation; the separate source evidence records the later verification.
+
+Reproduce the exact creation bytecode and regenerate explorer Standard JSON inputs:
+
+```sh
+npm run deployment:sources -- --plan contracts/artifacts/cadinal-amm-plan.json
+```
+
+This downloads checksum-verified Solidity compilers from the official solc-bin repository, verifies package sources where metadata is present, and requires exact pinned creation-bytecode hashes for both contracts. Artifacts and license copies are written under ignored `contracts/artifacts/source-verification/`. It does not submit to the explorer automatically. Factory: Solidity 0.5.16; router: 0.6.6; optimizer enabled, 999999 runs, Istanbul EVM.
+
+Set `CADINAL_QUOTES_ENABLED=true` and restart the API to select the pinned public Cadinal adapter independently of QWAP. Swap and existing-pool deposit/withdrawal preparation still have their own flags. No addresses may be supplied through environment overrides. The selected initial pool is native QMS/USDC (internally WQMS/USDC), with proposed deposits of 20 QMS and 10 USDC. No seed transaction has been prepared or broadcast yet. The deployer needs those balances plus native gas before signing. The ordinary liquidity endpoint intentionally cannot initialize a pool.
+
+## First QMS/USDC pool wallet tool
+
+```sh
+npm run pool:serve
+```
+
+Open `http://127.0.0.1:18743`. The fixed initial deposit is 20 native QMS and 10 USDC, with LP tokens sent to `0x3838043759e7036AfcAd3bA45Ad8b543dE6BbE51`. The wallet needs additional QMS for gas. Connect that wallet, approve exactly 10 USDC, wait for confirmation, and confirm the pool deposit. Existing sufficient allowance skips the approval. No private keys, address overrides, automatic signing or server broadcasts are supported.
+
+The router wraps QMS, creates the WQMS/USDC pair, and adds liquidity in one transaction. Preparation rejects existing pools, insufficient balances/allowance, pending wallet transactions, wrong chain, stale blocks and runtime/linkage mismatches. Simulation must return the full requested token amounts and positive LP output. Both token minimums equal the full selected amounts. The on-chain deadline is two minutes; preparation expires after 15 seconds before the wallet prompt. LP output is an estimate, not an enforced minimum. Initial minimum liquidity is permanently locked by the standard V2 pair.
+
+Recover any uncertain transaction using its hash; never repeat an uncertain deposit blindly. After three confirmations, verification checks exact calldata/value, the factory's PairCreated event, pair runtime/linkage, exact Mint amounts and LP transfer to the selected wallet. Download `cadinal-initial-pool-verification.json`. No ordinary API pool initialization capability is enabled by this one-off local tool.
+
+`npm run test:pool-local` spawns a dedicated Anvil fork on 127.0.0.1:18549, refuses an occupied port, and uses fork-only impersonation. It approves and deposits solely on localhost, checks the complete flow, and stops the fork. The public RPC is used only as a read-only fork source; the real wallet never signs during this test.

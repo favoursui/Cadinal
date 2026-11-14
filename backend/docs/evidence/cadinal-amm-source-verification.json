@@ -1,0 +1,46 @@
+{
+  "chainId": 19480,
+  "sourceVerificationComplete": true,
+  "auditComplete": false,
+  "mainnetApproved": false,
+  "contracts": [
+    {
+      "name": "UniswapV2Factory",
+      "address": "0x0EBd9c9523fBD5F4DaCC7c46EC56E7e4A215792a",
+      "compiler": "0.5.16+commit.9c3226ce",
+      "compilerSha256": "0xa15f01700ec7e02f91bbdfd4b6ff4450b3c2decae173e4f41910a3cfbaf5d3d3",
+      "contract": "contracts/UniswapV2Factory.sol:UniswapV2Factory",
+      "optimizer": {
+        "enabled": true,
+        "runs": 999999
+      },
+      "evmVersion": "istanbul",
+      "creationCodeHash": "0x8716c49c3c982e1d8b8beaab0a95d88cc5ec06681dded0f951fa1f3059c1e32a",
+      "reproduced": true,
+      "inputFile": "UniswapV2Factory.standard-input.json",
+      "constructorArgumentsFile": "UniswapV2Factory.constructor-arguments.txt",
+      "explorerUrl": "https://testnet.qmsscan.io/address/0x0EBd9c9523fBD5F4DaCC7c46EC56E7e4A215792a?tab=contract",
+      "isFullyVerified": true,
+      "explorerCompilerVersion": "v0.5.16+commit.9c3226ce"
+    },
+    {
+      "name": "UniswapV2Router02",
+      "address": "0x7f627910EcD3e89aAb79519C90Cb6CAa96e327c1",
+      "compiler": "0.6.6+commit.6c089d02",
+      "compilerSha256": "0x5d8cd4e0cc02e9946497db68c06d56326a78ff95a21c9265cfedb819a10a539d",
+      "contract": "contracts/UniswapV2Router02.sol:UniswapV2Router02",
+      "optimizer": {
+        "enabled": true,
+        "runs": 999999
+      },
+      "evmVersion": "istanbul",
+      "creationCodeHash": "0x60ed3c9563fab19baceb6555668bf136db1f18d96b3b177f3726fccdb254f94b",
+      "reproduced": true,
+      "inputFile": "UniswapV2Router02.standard-input.json",
+      "constructorArgumentsFile": "UniswapV2Router02.constructor-arguments.txt",
+      "explorerUrl": "https://testnet.qmsscan.io/address/0x7f627910EcD3e89aAb79519C90Cb6CAa96e327c1?tab=contract",
+      "isFullyVerified": true,
+      "explorerCompilerVersion": "v0.6.6+commit.6c089d02"
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "chainId": 19480,
+  "venue": "cadinal",
+  "status": "wallet-preparation-ready",
+  "wallet": "0x3838043759e7036AfcAd3bA45Ad8b543dE6BbE51",
+  "factory": "0x0EBd9c9523fBD5F4DaCC7c46EC56E7e4A215792a",
+  "router": "0x7f627910EcD3e89aAb79519C90Cb6CAa96e327c1",
+  "nativeSymbol": "QMS",
+  "nativeAmount": "20000000000000000000",
+  "wrappedNative": "0x9AA510295aC664A3d5A3182a3eFe959DE2B12c34",
+  "token": "0xDd4D61DF875cc613E1372c78827a5F4C2741bf11",
+  "tokenSymbol": "USDC",
+  "tokenDecimals": 6,
+  "tokenAmount": "10000000",
+  "initialUsdcPerQms": "0.5",
+  "broadcast": false
+}

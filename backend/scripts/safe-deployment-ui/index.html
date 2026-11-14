@@ -1,0 +1,8 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Cadinal testnet multisig deployment</title><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head><body><main>
+<h1>Cadinal multisig deployment</h1><p>QMS Testnet · Chain 19480 · Safe 1.4.1 · 2 of 3 approvals</p>
+<p>This local tool deploys a custom Safe. It does not activate Cadinal fees, deploy pools, or establish support in the Safe website.</p>
+<section><h2>Review the owners</h2><ul id="owners"></ul><p>Deployer: <code id="deployer"></code></p><p>Predicted Safe: <code id="safe"></code></p><p>The predicted address is not usable until creation succeeds and verification passes.</p></section>
+<section><label>Wallet <select id="wallets" aria-label="Select browser wallet"></select></label><button id="connect">Connect deployer wallet</button><p id="account">Not connected</p><p>Use the deployer wallet on QMS Testnet. No private keys or seed phrases are requested.</p></section>
+<p id="notice" role="status"></p><div id="steps"></div>
+<section><button id="verify" disabled>Verify deployed Safe</button><button id="download" hidden>Download verification evidence</button><p id="verification" role="status"></p><p>Before assigning fee authority, verify that two owners can sign and execute a Safe transaction. Use the <a href="/control">two-owner signing test</a> next. This tool does not provide general multisig transaction management.</p></section>
+</main></body></html>

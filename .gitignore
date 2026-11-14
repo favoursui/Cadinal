@@ -15,6 +15,10 @@ secrets/
 *.key
 *.p12
 *.pfx
+.envrc
+.direnv/
+keystores/
+*.keystore
 
 # Test output and tool caches
 coverage/
@@ -31,6 +35,15 @@ backend/contracts/out/
 backend/contracts/cache/
 backend/contracts/broadcast/
 backend/contracts/artifacts/
+
+# Local chain state and wallet-signature exports
+.anvil/
+anvil-state*.json
+cadinal-safe-signature*.json
+
+# Downloaded verification copies at the repository root
+# Keep reviewed public records under backend/docs/evidence/ in Git.
+/cadinal-*-verification.json
 
 # Local agent/editor configuration
 .agents/
