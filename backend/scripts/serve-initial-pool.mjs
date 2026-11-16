@@ -7,7 +7,7 @@ import {createConfiguredClient} from '../dist/apps/api/src/config/network.js';
 import {CADINAL_VENUE} from '../dist/apps/api/src/adapters/cadinal-registry.js';
 import {seedAbi,seedStatus,prepareSeed,verifySeedReceipt} from './lib/initial-pool.mjs';
 export function publicSeedConfig(){
- const v=CADINAL_VENUE,wrapped=v.tokens[0],token=v.tokens.find(t=>t.symbol==='USDC');
+ const v={...CADINAL_VENUE,router:'0x7f627910EcD3e89aAb79519C90Cb6CAa96e327c1',routerHash:'0xfe6b4e4f084ddbdc5b18047c0fb309bfbedb9940fd9de5b46fedcf99ff444899'},wrapped=v.tokens[0],token=v.tokens.find(t=>t.symbol==='USDC');
  const artifact=JSON.parse(readFileSync(new URL('../node_modules/@uniswap/v2-core/build/UniswapV2Pair.json',import.meta.url)));
  if(keccak256(artifact.bytecode.startsWith('0x')?artifact.bytecode:'0x'+artifact.bytecode)!=='0x96e8ac4277198ff8b6f785478aa9a39f403cb768dd02cbee326c3e7da348845f')throw Error('Pair artifact mismatch');
  return {wallet:'0x3838043759e7036AfcAd3bA45Ad8b543dE6BbE51',router:v.router,factory:v.factory,wrapped:wrapped.address,token:token.address,authority:'0xc62CB5254AD70faE291ad5Fc796065E8cFe69aAa',nativeAmount:20000000000000000000n,tokenAmount:10000000n,pairHash:keccak256('0x'+artifact.evm.deployedBytecode.object),identities:[{address:v.router,codeHash:v.routerHash},{address:v.factory,codeHash:v.factoryHash},wrapped,token]};

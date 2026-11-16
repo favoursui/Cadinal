@@ -4,6 +4,7 @@ import type { Abi, Address, Hex, PublicClient } from 'viem';
 import { CHAIN_ID, MAX_UINT256, validateQuote, isNativeQms, NATIVE_QMS_ADDRESS } from '../../../../packages/core/src/quote.js';
 import type { QuoteRequest } from '../../../../packages/core/src/quote.js';
 import { QWAP } from './qwap-registry.js';
+import { CADINAL_VENUE } from './cadinal-registry.js';
 import { QWAP_VENUE } from './venue.js';
 import type { VenueConfig } from './venue.js';
 
@@ -116,7 +117,9 @@ export class QwapQuotes {
     } finally { clearTimeout(timer); }
   }
   private requireNativeSupport() {
-    if (this.config.id !== 'qwap' || !same(this.config.router, QWAP.router) || this.config.routerHash !== QWAP.routerHash ||
+    const pinned = this.config.id === 'qwap' ? QWAP_VENUE : this.config.id === 'cadinal' ? CADINAL_VENUE : undefined;
+    if (!pinned || !same(this.config.router, pinned.router) || this.config.routerHash !== pinned.routerHash ||
+      !same(this.config.factory, pinned.factory) || this.config.factoryHash !== pinned.factoryHash || this.config.wrappedGetter !== pinned.wrappedGetter ||
       !same(this.config.tokens[0]!.address, QWAP.tokens[0].address) || this.config.executor) throw new QuoteError('NATIVE_ROUTE_UNSUPPORTED', 422);
   }
   private async verifyIdentity(input: Address, output: Address, block: Snapshot) {

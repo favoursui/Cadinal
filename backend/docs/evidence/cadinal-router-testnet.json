@@ -1,0 +1,22 @@
+{
+  "state": "confirmed",
+  "confirmations": 8,
+  "status": "cadinal-router-checks-passed",
+  "chainId": 19480,
+  "contractName": "CadinalRouter",
+  "router": "0xFa4eaa0C403E55d70aba03fc9c0066732Aff3d33",
+  "factory": "0x0EBd9c9523fBD5F4DaCC7c46EC56E7e4A215792a",
+  "wrappedNative": "0x9AA510295aC664A3d5A3182a3eFe959DE2B12c34",
+  "existingPool": "0x264ee763906d572eb48f3E30850BBf6b4540558d",
+  "runtimeCodeHash": "0x178cbadccd90eeb8185aef8caab924eb3d6e1890b22dd03bef7b1c07aa1c2620",
+  "creationCodeHash": "0xe0f0782d75b4f44b88f26229c8f7892273bc95148a5fa10862a405393164f1d1",
+  "transactionHash": "0xd3cb4f79274427a4ac70803de20a2e0bb8987433b75658552c3ed8b8257cde95",
+  "blockNumber": "353746",
+  "blockHash": "0xf2375c761e30b93064ee201c57ee3fd7ddb4f1455e480b3d3d2b14176a2a6302",
+  "checkedAt": "2026-11-14T22:14:22.914Z",
+  "limitations": {
+    "sourceVerificationComplete": false,
+    "registryUpdated": false,
+    "mainnetApproved": false
+  }
+}

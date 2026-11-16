@@ -3,6 +3,7 @@ import { decodeFunctionData, decodeFunctionResult, encodeFunctionData, erc20Abi,
 import type { Address, Hex, PublicClient } from 'viem';
 import { CHAIN_ID, MAX_UINT256, isNativeQms } from '../../../../packages/core/src/quote.js';
 import { QWAP } from '../adapters/qwap-registry.js';
+import { CADINAL_VENUE } from '../adapters/cadinal-registry.js';
 import { QuoteError } from '../adapters/qwap.js';
 import type { QwapQuotes } from '../adapters/qwap.js';
 import type { QuoteRecord, QuoteRepository } from './quote-store.js';
@@ -83,7 +84,8 @@ export class SwapPreparer {
       !samePath(fresh.path, original.quote.path) || !samePath(fresh.pools, original.quote.pools)) {
       throw new QuoteError('ROUTE_CHANGED_REQUOTE', 409);
     }
-    if (native && (nativeInput && nativeOutput || fresh.venue !== 'qwap' || fresh.router.toLowerCase() !== QWAP.router.toLowerCase() || fresh.cadinalFee || original.quote.cadinalFee)) {
+    const nativeRouter = fresh.venue === 'qwap' ? QWAP.router : fresh.venue === 'cadinal' ? CADINAL_VENUE.router : undefined;
+    if (native && (nativeInput && nativeOutput || !nativeRouter || fresh.router.toLowerCase() !== nativeRouter.toLowerCase() || fresh.cadinalFee || original.quote.cadinalFee)) {
       throw new QuoteError('NATIVE_ROUTE_UNSUPPORTED', 422);
     }
     for (const quote of [original.quote, fresh]) {

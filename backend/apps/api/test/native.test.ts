@@ -7,6 +7,7 @@ import { SwapPreparer, swapAbi } from '../src/services/prepare-swap.js';
 import type { ExecutionReader } from '../src/services/prepare-swap.js';
 import { QuoteStore } from '../src/services/quote-store.js';
 import type { StoredQuote } from '../src/services/quote-store.js';
+import { CADINAL_VENUE } from '../src/adapters/cadinal-registry.js';
 import { QWAP } from '../src/adapters/qwap-registry.js';
 import { QuoteError } from '../src/adapters/qwap.js';
 import { CHAIN_ID, NATIVE_QMS_ADDRESS } from '../../../packages/core/src/quote.js';
@@ -134,4 +135,16 @@ test('HTTP lists native QMS separately and gates unsigned conversions', async t 
   const response = await app.inject({ method: 'POST', url: '/v1/native/prepare', payload: request });
   assert.equal(response.statusCode, 200); assert.equal(response.json().transaction.value, request.amount);
   assert.equal((await app.inject({ method: 'POST', url: '/v1/native/prepare', payload: { ...request, recipient: wallet } })).statusCode, 400);
+});
+
+
+test('Cadinal native directions use the pinned router and reject QWAP substitution', async () => {
+ for (const nativeInput of [true, false]) {
+  const good = swapSetup(nativeInput, {}, q => { q.venue='cadinal'; q.router=CADINAL_VENUE.router; });
+  const result=await good.service.prepare(good.id,wallet);
+  assert.equal(result.status,'prepared');
+  if(result.status==='prepared') { assert.equal(result.transaction.to,CADINAL_VENUE.router); assert.equal(result.transaction.value,nativeInput?'1000000':'0'); }
+  const bad=swapSetup(nativeInput,{},q=>{q.venue='cadinal';q.router=QWAP.router;});
+  await assert.rejects(bad.service.prepare(bad.id,wallet),fail('NATIVE_ROUTE_UNSUPPORTED'));
+ }
 });

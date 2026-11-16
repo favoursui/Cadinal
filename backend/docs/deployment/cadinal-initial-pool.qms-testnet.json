@@ -1,7 +1,7 @@
 {
   "chainId": 19480,
   "venue": "cadinal",
-  "status": "wallet-preparation-ready",
+  "status": "deposit-verified",
   "wallet": "0x3838043759e7036AfcAd3bA45Ad8b543dE6BbE51",
   "factory": "0x0EBd9c9523fBD5F4DaCC7c46EC56E7e4A215792a",
   "router": "0x7f627910EcD3e89aAb79519C90Cb6CAa96e327c1",
@@ -13,5 +13,7 @@
   "tokenDecimals": 6,
   "tokenAmount": "10000000",
   "initialUsdcPerQms": "0.5",
-  "broadcast": false
+  "broadcast": false,
+  "pool": "0x264ee763906d572eb48f3E30850BBf6b4540558d",
+  "transactionHash": "0xae9d5dc503cc9f0636d3e3f485be1463996bbdae15dfabb2054a5ac837a3e6ca"
 }

@@ -1,0 +1,17 @@
+{
+  "state": "confirmed",
+  "confirmations": 3,
+  "status": "initial-pool-checks-passed",
+  "pair": "0x264ee763906d572eb48f3E30850BBf6b4540558d",
+  "wallet": "0x3838043759e7036AfcAd3bA45Ad8b543dE6BbE51",
+  "nativeAmount": "20000000000000000000",
+  "tokenAmount": "10000000",
+  "lpMinted": "14142135622730",
+  "currentLpBalance": "14142135622730",
+  "chainId": 19480,
+  "transactionHash": "0xae9d5dc503cc9f0636d3e3f485be1463996bbdae15dfabb2054a5ac837a3e6ca",
+  "blockNumber": "350902",
+  "blockHash": "0x4767c7d5bd90a52e7ba41a14612f305cb9cbba9734d7767b35276acefd1ccf95",
+  "checkedAt": "2026-11-14T13:12:08.108Z",
+  "mainnetApproved": false
+}

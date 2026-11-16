@@ -1,0 +1,6 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CadinalRouter deployment</title><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head><body><main>
+<h1>Deploy CadinalRouter</h1><p>QMS Testnet · Chain 19480</p><p>One router deployment using the existing factory and pools. No liquidity moves. The current router stays active until the new deployment is verified and registered.</p>
+<section><p>Deployer: <code id="deployer"></code></p><p>Fee authority Safe: <code id="authority"></code></p><p>Review the predicted addresses below. Keep this page local.</p></section>
+<section><label>Wallet <select id="wallets"></select></label><button id="connect">Connect deployer wallet</button><p id="account">Not connected</p></section>
+<p id="notice" role="status"></p><div id="steps"></div>
+<section><button id="verify" disabled>Verify CadinalRouter</button><button id="download" hidden>Download verification evidence</button><p id="verification" role="status"></p><p>Existing pools stay in place. Source verification and route activation follow deployment. Token and LP approvals for the old router do not transfer to the new router.</p></section></main></body></html>

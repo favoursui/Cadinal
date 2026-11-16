@@ -1,4 +1,5 @@
-import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { readFileSync, mkdirSync, writeFileSync, renameSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { keccak256 } from 'viem';
 const root = new URL('../', import.meta.url);
@@ -18,5 +19,7 @@ for (const [pkg, version, name, hash] of specifications) {
 }
 const target = new URL('contracts/artifacts/upstream.json', root);
 mkdirSync(new URL('contracts/artifacts/', root), { recursive: true });
-writeFileSync(target, JSON.stringify(output, null, 2) + '\n');
+const temporary = new URL(`contracts/artifacts/.upstream-${randomUUID()}.tmp`, root);
+writeFileSync(temporary, JSON.stringify(output, null, 2) + '\n', { flag: 'wx' });
+renameSync(temporary, target);
 console.log(`Verified three pinned AMM artifacts: ${fileURLToPath(target)}`);

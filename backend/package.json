@@ -36,7 +36,17 @@
     "test:venues": "node --import tsx --test scripts/venue-config.test.ts",
     "pool:serve": "npm run build && node --env-file-if-exists=../.env scripts/serve-initial-pool.mjs",
     "test:pool-local": "npm run build && node --env-file-if-exists=../.env scripts/test-initial-pool-local.mjs",
-    "test:pool": "node --test scripts/initial-pool-server.test.mjs"
+    "test:pool": "node --test scripts/initial-pool-server.test.mjs",
+    "router:build": "node scripts/build-cadinal-router.mjs",
+    "router:plan": "npm run build && node --env-file-if-exists=../.env scripts/serve-cadinal-router.mjs --prepare",
+    "router:serve": "npm run build && node --env-file-if-exists=../.env scripts/serve-cadinal-router.mjs --plan",
+    "test:router-local": "npm run build && node --env-file-if-exists=../.env scripts/test-cadinal-router-local.mjs",
+    "test:router": "npm run router:build && node --test scripts/cadinal-router.test.mjs",
+    "amm:build": "node scripts/build-cadinal-amm.mjs",
+    "amm:plan": "npm run build && node --env-file-if-exists=../.env scripts/plan-cadinal-amm.mjs",
+    "amm:serve": "npm run build && node --env-file-if-exists=../.env scripts/serve-cadinal-amm.mjs",
+    "test:amm-local": "npm run build && node --env-file-if-exists=../.env scripts/test-cadinal-amm-local.mjs",
+    "test:amm": "npm run amm:build && node --test scripts/cadinal-amm-plan.test.mjs scripts/cadinal-amm-server.test.mjs"
   },
   "dependencies": {
     "@fastify/cors": "11.3.1",

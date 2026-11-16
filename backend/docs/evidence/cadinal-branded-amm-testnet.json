@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "chainId": 19480,
+  "status": "deployment-checks-passed",
+  "snapshot": {
+    "blockNumber": "356494",
+    "blockHash": "0x942b370567085e7bbd9e7d97ad3c9324570236d591cd4a8b4839699aeff07120"
+  },
+  "deployments": [
+    {
+      "step": "factory",
+      "address": "0xeb79d4CDC34E2f18ab5B9652D2e876F8E47595fF",
+      "transactionHash": "0x5292bf7d30985bfa9e52e36477c079e2a5d5ecb44d4ab2e11491acd0135f889b",
+      "blockNumber": "356480",
+      "blockHash": "0x77512226460d0b19fd5472dea48f3f8387f63f8ad54ae4b1fc168c034ed680b0",
+      "transactionIndex": 21,
+      "runtimeCodeHash": "0x5fad43fd93b2fa69bcfbaade36a9efad3aa62d24cdf038b1288f34542a3a449f"
+    },
+    {
+      "step": "router",
+      "address": "0xb6530355d0F8c18D41B29443bC0defF3bE7E65f2",
+      "transactionHash": "0x1c02d2ed495486f0c2a22159e3051f413060cbc05b70b28aeb26592b88e4d470",
+      "blockNumber": "356491",
+      "blockHash": "0x3324beff36d338dddb23fc18c0ceff637e56dad757f924b8de236a00644cafdc",
+      "transactionIndex": 46,
+      "runtimeCodeHash": "0x8b94e21281d5bece77c6d8849a08535553fd598871747dfcfdb8fa1e1304d046"
+    }
+  ],
+  "feeAuthority": "0xc62CB5254AD70faE291ad5Fc796065E8cFe69aAa",
+  "feeAuthorityCodeHash": "0xd7d408ebcd99b2b70be43e20253d6d92a8ea8fab29bd3be7f55b10032331fb4c",
+  "wrappedNative": "0x9AA510295aC664A3d5A3182a3eFe959DE2B12c34",
+  "checkedAt": "2026-11-15T07:08:53.230Z",
+  "limitations": {
+    "finalized": false,
+    "sourceVerificationComplete": false,
+    "multisigReviewComplete": false,
+    "mainnetApproved": false,
+    "registryUpdated": false
+  }
+}
