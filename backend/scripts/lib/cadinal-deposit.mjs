@@ -40,7 +40,7 @@ export async function previewDeposit(client,c,input){
   check(same(factory,c.factory)&&same(t0,ordered[0])&&same(t1,ordered[1]),'Unexpected pair tokens');
   initial=supply===0n;const r=same(tokens[0].address,t0)?[reserves[0],reserves[1]]:[reserves[1],reserves[0]];
   if(initial)check(r.every(n=>n===0n),'Empty pool has unexpected reserves');
-  else{check(r.every(n=>n>0n),'Pool has empty reserves');desired[1]=(desired[0]*r[1]+r[0]-1n)/r[0];expected[1]=desired[0]*r[1]/r[0];check(expected[1]>0n&&desired[1]<(1n<<112n),'Amount too small or large');}
+  else{check(r.every(n=>n>0n),'Pool has empty reserves');const optimalB=desired[0]*r[1]/r[0];if(optimalB<=desired[1]){desired[1]=optimalB;}else{desired[0]=desired[1]*r[0]/r[1];}expected=[...desired];check(expected.every(n=>n>0n&&n<(1n<<112n)),'Amount too small or large');}
  }
  if(initial){const dust=await Promise.all(tokens.map(t=>read(client,t.address,'balanceOf',[predicted],b.number)));check(dust.every(n=>n===0n),'Pool has donated tokens; review it before initializing');}
  const minimum=initial?expected:expected.map(n=>n*995n/1000n);check(minimum.every(n=>n>0n),'Amounts too small');
@@ -69,6 +69,7 @@ export async function verifyDeposit(client,c,ticket,hash){
  check(tx.blockNumber===r.blockNumber&&same(tx.blockHash,r.blockHash)&&same((await client.getBlock({blockNumber:r.blockNumber})).hash,r.blockHash),'Receipt reorg');if(r.status!=='success')return {state:'reverted'};
  const confirmations=Number(b.number-r.blockNumber+1n);if(confirmations<3)return {state:'confirming',confirmations};
  await identities(client,c,ticket.preview.tokens,b);let evidence={};
+ if(ticket.kind==='approvalA'||ticket.kind==='approvalB'){const i=ticket.kind==='approvalA'?0:1;const allowance=await read(client,ticket.preview.tokens[i].address,'allowance',[c.wallet,c.router],b.number);check(allowance>=BigInt(ticket.preview.desired[i]),'Approval did not grant the reviewed amount');evidence={approvalSufficient:true,token:ticket.preview.tokens[i].address,allowance:allowance.toString()};}
  if(ticket.kind==='deposit'){
   const p=ticket.preview,pair=await read(client,c.factory,'getPair',p.tokens.map(t=>t.address),b.number);check(same(pair,p.pair)&&keccak256(await client.getCode({address:pair,blockNumber:b.number})||'0x')===c.pairHash,'Pool identity mismatch');
   const events=r.logs.filter(l=>same(l.address,pair)).flatMap(l=>{try{return [decodeEventLog({abi,data:l.data,topics:l.topics})];}catch{return [];}});

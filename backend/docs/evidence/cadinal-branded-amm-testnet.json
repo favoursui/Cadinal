@@ -32,9 +32,26 @@
   "checkedAt": "2026-11-15T07:08:53.230Z",
   "limitations": {
     "finalized": false,
-    "sourceVerificationComplete": false,
+    "sourceVerificationComplete": true,
     "multisigReviewComplete": false,
     "mainnetApproved": false,
-    "registryUpdated": false
+    "registryUpdated": true
+  },
+  "sourceVerification": {
+    "factory": true,
+    "router": true,
+    "verifiedBy": "QMS explorer; user confirmed verification"
+  },
+  "pool": {
+    "pair": "0xF436b4D445A6f108E151c4Af480EDF56112828f5",
+    "runtimeCodeHash": "0xf699a011cd88bc1734a62de6ca9069c222f82eedf555c04808fd72f9114c287f",
+    "name": "Cadinal LP",
+    "symbol": "CDNL-LP",
+    "token0": "0x9AA510295aC664A3d5A3182a3eFe959DE2B12c34",
+    "token1": "0xDd4D61DF875cc613E1372c78827a5F4C2741bf11",
+    "reserve0": "21999999998444365081",
+    "reserve1": "9093448",
+    "lpTotalSupply": "14144110293187",
+    "walletLpBalance": "14144110292187"
   }
 }

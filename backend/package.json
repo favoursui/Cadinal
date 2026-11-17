@@ -46,7 +46,8 @@
     "amm:plan": "npm run build && node --env-file-if-exists=../.env scripts/plan-cadinal-amm.mjs",
     "amm:serve": "npm run build && node --env-file-if-exists=../.env scripts/serve-cadinal-amm.mjs",
     "test:amm-local": "npm run build && node --env-file-if-exists=../.env scripts/test-cadinal-amm-local.mjs",
-    "test:amm": "npm run amm:build && node --test scripts/cadinal-amm-plan.test.mjs scripts/cadinal-amm-server.test.mjs"
+    "test:amm": "npm run amm:build && node --test scripts/cadinal-amm-plan.test.mjs scripts/cadinal-amm-server.test.mjs",
+    "deposit:serve": "npm run build && npm run amm:build && node --env-file-if-exists=../.env scripts/serve-cadinal-deposit.mjs"
   },
   "dependencies": {
     "@fastify/cors": "11.3.1",
