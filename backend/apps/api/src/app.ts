@@ -27,6 +27,7 @@ import type { Redis } from 'ioredis';
 import { SwapPreparer } from './services/prepare-swap.js';
 import type { ExecutionReader } from './services/prepare-swap.js';
 import type { TransactionTracker } from './services/transaction-status.js';
+import type { AnalyticsUsersSnapshot } from './services/analytics-users.js';
 export interface AppOptions {
   walletAuthEnabled?: boolean;
   metrics?: Metrics;
@@ -47,6 +48,7 @@ export interface AppOptions {
   removalExecution?: ExecutionReader;
   additionExecution?: ExecutionReader;
   tracker?: TransactionTracker;
+  analyticsUsers?: { snapshot(): Promise<AnalyticsUsersSnapshot> };
   now?: () => number;
 }
 
@@ -80,6 +82,7 @@ export async function buildApp(options: AppOptions = {}) {
       liquidityAddition: { enabled: !!addition, venues: addition ? poolVenues : [] },
       liquidityRemoval: { enabled: !!removal, venues: removal ? poolVenues : [] },
       transactionTracking: { enabled: !!options.tracker },
+      analyticsUsers: { enabled: !!options.analyticsUsers, metric: 'unique_successful_swap_or_lp_wallets' },
       nativeWrapping: { enabled: !!nativePreparer, operations: ['wrap', 'unwrap'] },
     },
     restrictions: {
@@ -124,6 +127,10 @@ export async function buildApp(options: AppOptions = {}) {
   app.get('/', async () => ({ message: 'you probably shouldnt be here.', status: 'OK' }));
   app.get('/health/live', { config: { rateLimit: false } }, async () => ({ status: 'ok', chainId: CHAIN_ID }));
   app.get('/v1/capabilities', async () => capabilities);
+  app.get('/v1/analytics/users', { config: { rateLimit: { max: 12, timeWindow: '1 minute' } } }, async (_request, reply) => {
+    if (!options.analyticsUsers) return reply.code(503).send({ error: 'ANALYTICS_NOT_CONFIGURED' });
+    return options.analyticsUsers.snapshot();
+  });
   app.get('/health/ready', { config: { rateLimit: false } }, async (_request, reply) => options.readiness?.()
     ? { status: 'ok', scope: 'dependencies' }
     : reply.code(503).send({ status: 'not_ready', reason: 'DEPENDENCIES_UNAVAILABLE' }));
