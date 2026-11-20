@@ -1,4 +1,4 @@
-import { getAddress, keccak256, parseAbi, parseAbiItem, zeroAddress } from 'viem';
+import { decodeFunctionData, getAddress, keccak256, parseAbi, parseAbiItem, zeroAddress } from 'viem';
 import type { Address, Hex, PublicClient } from 'viem';
 import type { Redis } from 'ioredis';
 import type { VenueConfig } from '../adapters/venue.js';
@@ -7,6 +7,11 @@ const factoryAbi = parseAbi(['function getPair(address,address) view returns (ad
 const swapEvent = parseAbiItem('event Swap(address indexed sender,uint256 amount0In,uint256 amount1In,uint256 amount0Out,uint256 amount1Out,address indexed to)');
 const burnEvent = parseAbiItem('event Burn(address indexed sender,uint256 amount0,uint256 amount1,address indexed to)');
 const transferEvent = parseAbiItem('event Transfer(address indexed from,address indexed to,uint256 value)');
+const nativeOutputAbi = parseAbi([
+  'function swapExactTokensForETH(uint256,uint256,address[],address,uint256)',
+  'function swapTokensForExactETH(uint256,uint256,address[],address,uint256)',
+  'function swapExactTokensForETHSupportingFeeOnTransferTokens(uint256,uint256,address[],address,uint256)',
+]);
 const pairAbi = parseAbi([
   'function factory() view returns (address)',
   'function token0() view returns (address)',
@@ -73,7 +78,9 @@ export class UniqueUserIndexer {
   private readonly usersKey: string;
   private readonly lockKey: string;
   private state: StoredState;
-  private loaded = false;
+  private readonly snapshotKey: string;
+  private published: AnalyticsUsersSnapshot | undefined;
+  private lockToken: string | undefined;
   private running = false;
   private stopped = true;
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -93,9 +100,13 @@ export class UniqueUserIndexer {
   ) {
     if (venues.length > 4 || new Set(venues.map(venue => venue.id)).size !== venues.length ||
       venues.some(venue => START_BLOCK[venue.id] === undefined)) throw new Error('INVALID_ANALYTICS_VENUES');
-    this.stateKey = prefix + 'analytics:users:state:v1';
-    this.usersKey = prefix + 'analytics:users:set:v1';
-    this.lockKey = prefix + 'analytics:users:lock';
+    // v1 mixed all enabled venues and omitted native-output swaps. Rebuild from logs.
+    const scope = venues.map(venue => venue.id).sort().join('+');
+    const base = prefix + 'analytics:users:v2:' + scope;
+    this.stateKey = base + ':state';
+    this.usersKey = base + ':wallets';
+    this.lockKey = base + ':lock';
+    this.snapshotKey = base + ':snapshot';
     this.state = initialState(venues);
     for (const venue of venues) {
       this.excluded.add(venue.router.toLowerCase());
@@ -114,34 +125,37 @@ export class UniqueUserIndexer {
   }
 
   async snapshot(): Promise<AnalyticsUsersSnapshot> {
-    const indexedThrough = Object.fromEntries(this.venues.map(venue => [venue.id, this.state.venues[venue.id]?.cursor ?? '-1']));
-    let unavailable = this.lastError || this.venues.length === 0;
-    let ready = !unavailable && this.loaded;
-    if (ready) {
-      try {
-        const head = await this.client.getBlockNumber();
-        const target = head > this.confirmations ? head - this.confirmations : 0n;
-        ready = this.venues.every(venue => BigInt(indexedThrough[venue.id] ?? '-1') >= target);
-      } catch { ready = false; unavailable = true; }
+    try {
+      const raw = this.redis ? await this.redis.get(this.snapshotKey) : null;
+      const saved = this.redis ? (raw ? JSON.parse(raw) as AnalyticsUsersSnapshot : undefined) : this.published;
+      if (saved) return saved;
+    } catch {
+      return this.makeSnapshot('unavailable', null);
     }
-    let totalUsers: string | null = null;
-    if (ready) {
-      try { totalUsers = this.redis ? String(await this.redis.scard(this.usersKey)) : String(this.memoryUsers.size); }
-      catch { ready = false; unavailable = true; totalUsers = null; }
-    }
+    return this.makeSnapshot(this.lastError || !this.venues.length ? 'unavailable' : 'indexing', null);
+  }
+
+  private makeSnapshot(status: AnalyticsUsersSnapshot['status'], totalUsers: string | null): AnalyticsUsersSnapshot {
+    const indexedThrough = Object.fromEntries(this.venues.map(venue => [venue.id, this.state.venues[venue.id]!.cursor]));
     return {
       chainId: 19480,
       metric: 'unique_successful_swap_or_lp_wallets',
-      status: ready ? 'ready' : unavailable ? 'unavailable' : 'indexing',
-      totalUsers: ready ? totalUsers : null,
+      status, totalUsers, indexedThrough,
       venues: this.venues.map(venue => venue.id).sort(),
-      indexedThrough,
       observedAt: this.observedAt,
     };
   }
 
-  private async loadState(force = false) {
-    if (this.loaded && !force) return;
+  private async publish() {
+    const count = this.redis ? await this.redis.scard(this.usersKey) : this.memoryUsers.size;
+    const snapshot = this.makeSnapshot('ready', String(count));
+    if (this.redis) {
+      await this.writeLocked("return redis.call('SET', KEYS[2], ARGV[3])", [this.snapshotKey], [JSON.stringify(snapshot)]);
+    }
+    this.published = snapshot;
+  }
+
+  private async loadState() {
     if (this.redis) {
       const raw = await this.redis.get(this.stateKey);
       if (raw) {
@@ -153,16 +167,28 @@ export class UniqueUserIndexer {
         this.state = initialState(this.venues);
       }
     }
-    this.loaded = true;
+
+  }
+
+  // Check ownership in the same Redis operation as each write so an expired
+  // worker cannot overwrite the replacement worker's checkpoint or snapshot.
+  private async writeLocked(command: string, keys: string[], values: string[]) {
+    const script = `
+      if redis.call('GET', KEYS[1]) ~= ARGV[1] then return redis.error_reply('ANALYTICS_LOCK_LOST') end
+      redis.call('PEXPIRE', KEYS[1], ARGV[2])
+      ${command}
+    `;
+    await this.redis!.eval(script, keys.length + 1, this.lockKey, ...keys, this.lockToken!, LOCK_MS, ...values);
   }
 
   private async persist(users: readonly Address[]) {
     if (this.redis) {
-      const transaction = this.redis.multi();
-      for (let i = 0; i < users.length; i += 500) transaction.sadd(this.usersKey, ...users.slice(i, i + 500).map(user => user.toLowerCase()));
-      transaction.set(this.stateKey, JSON.stringify(this.state));
-      const result = await transaction.exec();
-      if (!result || result.some(([error]) => error)) throw new Error('ANALYTICS_STORAGE_UNAVAILABLE');
+      await this.writeLocked(`
+        for i = 4, #ARGV, 500 do
+          redis.call('SADD', KEYS[3], unpack(ARGV, i, math.min(i + 499, #ARGV)))
+        end
+        return redis.call('SET', KEYS[2], ARGV[3])
+      `, [this.stateKey, this.usersKey], [JSON.stringify(this.state), ...users.map(user => user.toLowerCase())]);
     } else {
       for (const user of users) this.memoryUsers.add(user.toLowerCase());
     }
@@ -170,11 +196,16 @@ export class UniqueUserIndexer {
 
   private async resetAfterReorg() {
     this.state = initialState(this.venues);
+    this.pairCheckedAt.clear();
+    this.published = undefined;
     if (this.redis) {
-      const result = await this.redis.multi().del(this.usersKey).set(this.stateKey, JSON.stringify(this.state)).exec();
-      if (!result || result.some(([error]) => error)) throw new Error('ANALYTICS_STORAGE_UNAVAILABLE');
+      await this.writeLocked(`
+        redis.call('DEL', KEYS[3], KEYS[4])
+        return redis.call('SET', KEYS[2], ARGV[3])
+      `, [this.stateKey, this.usersKey, this.snapshotKey], [JSON.stringify(this.state)]);
+    } else {
+      this.memoryUsers.clear();
     }
-    else this.memoryUsers.clear();
   }
 
   private async validateCursor(item: VenueState) {
@@ -230,6 +261,33 @@ export class UniqueUserIndexer {
     return unique;
   }
 
+  private async nativeOutputRecipients(
+    venue: VenueConfig,
+    swaps: readonly { transactionHash: Hex; blockHash: Hex; topics: readonly Hex[] }[],
+    excluded: Set<string>,
+  ): Promise<Address[]> {
+    const transactions = new Map<Hex, Hex>();
+    for (const swap of swaps) {
+      const recipient = indexedAddress(swap.topics[2]);
+      if (recipient && same(recipient, venue.router)) transactions.set(swap.transactionHash, swap.blockHash);
+    }
+    const users: Address[] = [];
+    const entries = [...transactions];
+    for (let i = 0; i < entries.length; i += 4) {
+      await Promise.all(entries.slice(i, i + 4).map(async ([hash, blockHash]) => {
+        const tx = await this.client.getTransaction({ hash });
+        if (tx.blockHash !== blockHash) throw new Error('ANALYTICS_TRANSACTION_REORG');
+        if (!tx.to || !same(tx.to, venue.router)) return;
+        let call;
+        try { call = decodeFunctionData({ abi: nativeOutputAbi, data: tx.input }); }
+        catch { return; } // Other router methods have no native swap recipient.
+        const recipient = call.args[3];
+        if (!same(recipient, zeroAddress) && !excluded.has(recipient.toLowerCase())) users.push(recipient);
+      }));
+    }
+    return users;
+  }
+
   private async advanceVenue(venue: VenueConfig, safeHead: bigint) {
     const item = this.state.venues[venue.id]!;
     if (item.blockHash && !(await this.validateCursor(item))) {
@@ -254,6 +312,7 @@ export class UniqueUserIndexer {
       ]);
       users = [
         ...recipients(swaps, 2, excluded),
+        ...await this.nativeOutputRecipients(venue, swaps, excluded),
         ...recipients(burns, 2, excluded),
         ...recipients(mints, 2, excluded),
         ...recipients(burnTransfers, 1, excluded),
@@ -269,15 +328,15 @@ export class UniqueUserIndexer {
   private async pump() {
     if (this.stopped || this.running) return;
     this.running = true;
-    this.lastError = false;
     let lockToken: string | undefined;
     try {
       if (this.redis) {
         lockToken = this.now().toString() + '-' + Math.random().toString(36).slice(2);
         const acquired = await this.redis.set(this.lockKey, lockToken, 'PX', LOCK_MS, 'NX');
         if (acquired !== 'OK') return;
+        this.lockToken = lockToken;
       }
-      await this.loadState(true);
+      await this.loadState();
       const head = await this.client.getBlockNumber();
       const safeHead = head > this.confirmations ? head - this.confirmations : 0n;
       for (const venue of this.venues) {
@@ -288,11 +347,16 @@ export class UniqueUserIndexer {
         }
       }
       this.observedAt = new Date(this.now()).toISOString();
+      if (this.venues.every(venue => BigInt(this.state.venues[venue.id]!.cursor) === safeHead)) {
+        await this.publish();
+      }
+      this.lastError = false;
     } catch { this.lastError = true; }
     finally {
       if (this.redis && lockToken) {
         try { await this.redis.eval(UNLOCK, 1, this.lockKey, lockToken); } catch { this.lastError = true; }
       }
+      this.lockToken = undefined;
       this.running = false;
       if (!this.stopped) {
         this.timer = setTimeout(() => { void this.pump(); }, REFRESH_MS);
