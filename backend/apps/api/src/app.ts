@@ -48,7 +48,7 @@ export interface AppOptions {
   removalExecution?: ExecutionReader;
   additionExecution?: ExecutionReader;
   tracker?: TransactionTracker;
-  trades?: { fees(days: number): Promise<unknown>; transactions(range: string): Promise<unknown>; snapshot(): Promise<unknown> };
+  trades?: { dailyUsers(days: number): Promise<unknown>; fees(days: number): Promise<unknown>; transactions(range: string): Promise<unknown>; snapshot(): Promise<unknown> };
   analyticsUsers?: { snapshot(): Promise<AnalyticsUsersSnapshot> };
   now?: () => number;
 }
@@ -128,6 +128,12 @@ export async function buildApp(options: AppOptions = {}) {
   app.get('/', async () => ({ message: 'you probably shouldnt be here.', status: 'OK' }));
   app.get('/health/live', { config: { rateLimit: false } }, async () => ({ status: 'ok', chainId: CHAIN_ID }));
   app.get('/v1/capabilities', async () => capabilities);
+  app.get<{ Querystring: { range?: string } }>('/v1/analytics/daily-users', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request, reply) => {
+    const days = new Map([['D',1], ['W',7], ['M',30], ['Y',365]]).get(request.query.range ?? 'M');
+    if (!days) return reply.code(400).send({error:'INVALID_RANGE'});
+    if (!options.trades) return reply.code(503).send({error:'ANALYTICS_NOT_CONFIGURED'});
+    return options.trades.dailyUsers(days);
+  });
   app.get<{ Querystring: { range?: string } }>('/v1/analytics/fees', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request, reply) => {
     const periods = new Map([['24h', 1], ['7d', 7], ['30d', 30]]);
     const days = periods.get(request.query.range ?? '24h');

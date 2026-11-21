@@ -125,6 +125,18 @@ export function tradeHistory(url: string, rpc: PublicClient, confirmations: bigi
       });
       return {status:'ready', totals};
     },
+    async dailyUsers(days: number) {
+      if (Date.now() - fresh > 60000) return {status:'indexing'};
+      const today = Math.floor(Date.now() / 86400000);
+      const first = today - days + 1;
+      const rows = await db`select block_time / 86400 as day, count(distinct wallet)::text as users
+        from cadinal_trade_events where scope=${scope} and block_time >= ${first * 86400}
+        and block_time < ${(today + 1) * 86400} group by 1`;
+      const counts = new Map(rows.map(row => [Number(row.day), Number(row.users)]));
+      return {status:'ready', buckets:Array.from({length:days}, (_, index) => ({
+        start:(first + index) * 86400, count:counts.get(first + index) ?? 0,
+      }))};
+    },
     async transactions(range: string) {
       if (Date.now() - fresh > 60000) return { status: 'indexing' };
       const days: Record<string, number> = {'24H':1,'7D':7,'30D':30,'90D':90,'1Y':365};
@@ -135,10 +147,14 @@ export function tradeHistory(url: string, rpc: PublicClient, confirmations: bigi
         start = Number(first?.oldest ?? start);
       }
       const width = Math.max(1, Math.ceil((end - start) / 24));
-      const rows = await db`select (block_time - ${start}::bigint) / ${width}::bigint as bucket, count(distinct hash)::text as count
+      const rows = await db`select (block_time - ${start}::bigint) / ${width}::bigint as bucket, count(distinct hash)::text as count,
+        coalesce(sum(stable_volume), 0)::text as volume_raw
         from cadinal_trade_events where scope=${scope} and block_time >= ${start} and block_time < ${end} group by 1`;
-      const counts = new Map(rows.map(row => [Number(row.bucket), Number(row.count)]));
-      const buckets = Array.from({length: Math.ceil((end-start)/width)}, (_,i) => ({start:start+i*width,count:counts.get(i) ?? 0}));
+      const byBucket = new Map(rows.map(row => [Number(row.bucket), row]));
+      const buckets = Array.from({length: Math.ceil((end-start)/width)}, (_,i) => {
+        const row = byBucket.get(i);
+        return {start:start+i*width, count:Number(row?.count ?? 0), stableVolumeRaw:String(row?.volume_raw ?? 0)};
+      });
       return {status:'ready', buckets};
     },
     async snapshot() {
