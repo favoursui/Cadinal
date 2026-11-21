@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import postgres from 'postgres';
+import { keccak256 } from 'viem';
+import { QWAP_VENUE } from '../apps/api/src/adapters/venue.ts';
 import { tradeHistory } from '../apps/api/src/services/trade-history.ts';
 import { CADINAL_VENUE } from '../apps/api/src/adapters/cadinal-registry.ts';
 
@@ -22,9 +24,11 @@ let logRequests = 0;
 const rpc = {
   getBlockNumber: async () => blockNumber + 12n,
   getBlock: async () => ({hash:blockHash, timestamp}),
-  getTransaction: async ({hash}) => ({hash, blockNumber, from:sender, to:CADINAL_VENUE.router}),
+  getTransaction: async ({hash}) => ({hash, input:"0x1234", value:0n, blockNumber, from:sender, to:CADINAL_VENUE.router}),
   getLogs: async ({event}) => {
     logRequests++;
+    if (event.name === 'Burn') return swaps.length === 2 ? [{address:pair, transactionHash:'0x'+'aa'.repeat(32), logIndex:7,
+      args:{amount0:1234567n,amount1:10n**18n}}] : [];
     return event.name === 'PairCreated' ? [{args:{pair,token0,token1}}] :
     swaps.map(n => ({address:pair, transactionHash:'0x' + String(n).repeat(64), logIndex:n,
       args:{amount0In:1000000n, amount1In:0n, amount0Out:0n, amount1Out:1n}}));
@@ -50,6 +54,16 @@ try {
   assert.deepEqual(snapshot, {status:'ready', swaps:'2', traders:'1', stableVolume:'2', stableVolume24h:'2'});
   reader = tradeHistory(url.href, rpc, 12n);
   assert.deepEqual(await reader.snapshot(), snapshot, 'a separate API client should see committed readiness');
+  const prepared = {from:wallet, to:CADINAL_VENUE.router, data:'0x1234', value:'0'};
+  await index.recordPreparation(prepared, '100', '356479');
+  await index.recordPreparation(prepared, '100', '356479');
+  const captured = () => admin`select expected_output from ${admin(schema)}.cadinal_prepared_quotes`;
+  assert.deepEqual(Array.from(await captured()), [{expected_output:'100'}]);
+  await index.recordPreparation(prepared, '99', '356480');
+  assert.deepEqual(Array.from(await captured()), [{expected_output:null}], 'conflicting quotes cannot establish execution slippage');
+  const withdrawn = await index.withdrawals();
+  assert.equal(withdrawn.status,'ready');
+  assert.deepEqual(Object.fromEntries(withdrawn.totals.map(t => [t.symbol,t.amount])),{USDC:'1.234567', WQMS:'1'});
   const active = await index.dailyUsers(7,false,'USDC');
   assert.equal(active.buckets.reduce((sum,b) => sum + b.count,0),1);
   assert.ok((await index.dailyUsers(7,false,'WQMS')).buckets.every(b => b.count === 0));
@@ -69,14 +83,51 @@ try {
   blockHash = '0x' + 'cd'.repeat(32);
   sender = '0x' + '33'.repeat(20);
   swaps = [3];
+  await index.recordPreparation({...prepared, from:sender}, '2', '356479');
   const recovered = await waitForSnapshot(value => value.status === 'ready' && value.swaps === '1');
   assert.deepEqual(recovered, {status:'ready', swaps:'1', traders:'1', stableVolume:'1', stableVolume24h:'1'});
   assert.deepEqual((await index.topUsers(1)).users,[{wallet:sender,stableVolumeRaw:'1000000'}]);
+  assert.deepEqual(await index.withdrawals(),{status:"ready",totals:[]});
+  const measured = await index.slippage(7);
+  assert.deepEqual(measured.points,[{day:Number(timestamp/86400n), samples:1, percent:50}]);
   assert.deepEqual(await reader.snapshot(), recovered);
   await index.stop();
   index = undefined;
   await admin`update ${admin(schema)}.cadinal_trade_cursor set checked_at=now() - interval '61 seconds'`;
   assert.deepEqual(await reader.snapshot(), {status:'indexing'});
+
+  const executor = '0x' + '44'.repeat(20);
+  const code = '0x6000';
+  const qwap = {...QWAP_VENUE, executor:{address:executor, codeHash:keccak256(code), treasury:sender, feeBps:10}};
+  const swap = {address:executor, event:'SwapExecuted', transactionHash:'0x' + '55'.repeat(32),
+    blockNumber, logIndex:1, args:{router:qwap.router, wallet, tokenIn:token0, tokenOut:token1,
+      grossInput:2000000n, feeAmount:2000n, output:1n}};
+  const events = [
+    swap,
+    {...swap, logIndex:2, args:{...swap.args, tokenIn:token1, tokenOut:token0,
+      grossInput:10n**18n, feeAmount:10n**15n, output:500000n}},
+    {...swap, address:pair, logIndex:3},
+    {...swap, args:{...swap.args, router:CADINAL_VENUE.router}, logIndex:4},
+    {event:'Swap', address:QWAP_VENUE.factory, transactionHash:'0x' + '66'.repeat(32),
+      blockNumber, logIndex:5, args:{sender:qwap.router}},
+  ];
+  const executorRpc = {...rpc,
+    getCode:async ({address}) => address === executor ? code : '0x',
+    getLogs:async ({event,address,args}) => events.filter(log => log.event === event.name &&
+      (!address || [address].flat().includes(log.address)) &&
+      Object.entries(args ?? {}).every(([key,value]) => log.args[key] === value)),
+  };
+  index = tradeHistory(url.href, executorRpc, 12n, qwap);
+  await index.start();
+  assert.deepEqual(await waitForSnapshot(value => value.status === 'ready'),
+    {status:'ready', swaps:'2', traders:'1', stableVolume:'2.498', stableVolume24h:'2.498'});
+  const routed = await index.transactions('24H');
+  assert.equal(routed.buckets.reduce((sum,b) => sum + b.count,0),1, 'two executor swaps share one transaction');
+  for (const days of [1,7,30]) {
+    const fees = await index.fees(days);
+    assert.equal(fees.status,'ready');
+    assert.deepEqual(Object.fromEntries(fees.totals.map(t => [t.symbol,t.amount])), {USDC:'0.002',WQMS:'0.001'});
+  }
   console.log('PostgreSQL trade history checks passed');
 } finally {
   await reader?.stop();

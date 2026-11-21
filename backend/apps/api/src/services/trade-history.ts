@@ -1,9 +1,11 @@
 import postgres from 'postgres';
+import type { Hex } from 'viem';
 import { formatUnits, keccak256, parseAbiItem, type Address, type PublicClient } from 'viem';
 import { CADINAL_VENUE as venue } from '../adapters/cadinal-registry.js';
 import type { VenueConfig } from '../adapters/venue.js';
 
 const created = parseAbiItem('event PairCreated(address indexed token0,address indexed token1,address pair,uint256 count)');
+const burn = parseAbiItem('event Burn(address indexed sender,uint256 amount0,uint256 amount1,address indexed to)');
 const swapped = parseAbiItem('event Swap(address indexed sender,uint256 amount0In,uint256 amount1In,uint256 amount0Out,uint256 amount1Out,address indexed to)');
 const executed = parseAbiItem('event SwapExecuted(address indexed wallet,address indexed router,address indexed tokenIn,address tokenOut,uint256 grossInput,uint256 feeAmount,uint256 output)');
 
@@ -29,10 +31,35 @@ export function tradeHistory(url: string, rpc: PublicClient, confirmations: bigi
       return read(sql);
     });
   }
+  async function indexWithdrawals(sql: postgres.TransactionSql, tradeHeight: bigint) {
+    const [cursor] = await sql`select height, hash from cadinal_withdrawal_cursor where scope=${scope}`;
+    if (cursor && (await rpc.getBlock({blockNumber:BigInt(cursor.height)})).hash !== cursor.hash) {
+      await sql`delete from cadinal_withdrawal_events where scope=${scope}`;
+      await sql`delete from cadinal_withdrawal_cursor where scope=${scope}`;
+      return;
+    }
+    const fromBlock = cursor ? BigInt(cursor.height) + 1n : 356480n;
+    if (fromBlock > tradeHeight) return;
+    const toBlock = fromBlock + 999n < tradeHeight ? fromBlock + 999n : tradeHeight;
+    const anchor = await rpc.getBlock({blockNumber:toBlock});
+    const pairs = await sql`select address from cadinal_trade_pairs where scope=${scope}`;
+    if (pairs.length) {
+      const logs = await rpc.getLogs({fromBlock,toBlock,address:pairs.map(p => p.address as Address),event:burn,strict:true});
+      for (const log of logs) {
+        await sql`insert into cadinal_withdrawal_events(scope,hash,event_index,pair,amount0,amount1)
+          values (${scope},${log.transactionHash},${log.logIndex},${log.address.toLowerCase()},${String(log.args.amount0)},${String(log.args.amount1)})
+          on conflict do nothing`;
+      }
+    }
+    if ((await rpc.getBlock({blockNumber:toBlock})).hash !== anchor.hash) throw new Error('Chain changed');
+    await sql`insert into cadinal_withdrawal_cursor values (${scope},${String(toBlock)},${anchor.hash})
+      on conflict(scope) do update set height=excluded.height,hash=excluded.hash`;
+  }
   async function tick() {
     await db.begin(async sql => {
       const [lock] = await sql`select pg_try_advisory_xact_lock(19480, 176) as acquired`;
       if (!lock?.acquired) return;
+      await sql`delete from cadinal_prepared_quotes where recorded_at < now() - interval '30 days'`;
       const head = await rpc.getBlockNumber() - confirmations;
       const [checkpoint] = await sql`select height, hash from cadinal_trade_cursor where scope=${scope}`;
       if (head < 356480n || (checkpoint && BigInt(checkpoint.height) > head)) {
@@ -41,12 +68,15 @@ export function tradeHistory(url: string, rpc: PublicClient, confirmations: bigi
       }
       if (checkpoint && (await rpc.getBlock({blockNumber: BigInt(checkpoint.height)})).hash !== checkpoint.hash) {
         await sql`delete from cadinal_trade_cursor where scope=${scope}`;
+        await sql`delete from cadinal_withdrawal_cursor where scope=${scope}`;
+        await sql`delete from cadinal_withdrawal_events where scope=${scope}`;
         await sql`delete from cadinal_trade_pairs where scope=${scope}`;
         await sql`delete from cadinal_trade_events where scope=${scope}`;
         return;
       }
       const fromBlock = checkpoint ? BigInt(checkpoint.height) + 1n : 356480n;
       if (fromBlock > head) {
+        await indexWithdrawals(sql,head);
         await sql`update cadinal_trade_cursor set checked_at=clock_timestamp() where scope=${scope}`;
         return;
       }
@@ -65,6 +95,15 @@ export function tradeHistory(url: string, rpc: PublicClient, confirmations: bigi
           timestamps.set(blockNumber, timestamp);
         }
         await sql`insert into cadinal_trade_events(scope,hash,event_index,wallet,venue,block_time,stable_volume,input_asset,fee_token,fee_amount) values (${scope},${hash},${index},${wallet.toLowerCase()},${route},${timestamp},${volume?.toString() ?? null},${asset.toLowerCase()},${fee?.token.toLowerCase() ?? null},${fee?.amount.toString() ?? null}) on conflict do nothing`;
+      }
+      async function matchOutput(hash: string, index: number, tx: {from:Address; to:Address | null; input:Hex; value:bigint; blockNumber:bigint}, output: bigint) {
+        if (!tx.to) return;
+        await sql`update cadinal_trade_events e set expected_out=q.expected_output, actual_out=${String(output)}
+          from cadinal_prepared_quotes q where e.scope=${scope} and e.hash=${hash} and e.event_index=${index}
+          and q.scope=e.scope and q.wallet=e.wallet and q.wallet=${tx.from.toLowerCase()}
+          and q.target=${tx.to.toLowerCase()} and q.native_value=${String(tx.value)}
+          and q.calldata_hash=${keccak256(tx.input)} and q.quote_block < ${String(tx.blockNumber)}
+          and q.expected_output > 0`;
       }
       if (pairs.length) {
         const logs = await rpc.getLogs({...range,address: pairs.map(p => p.address as Address),event: swapped,args:{sender:venue.router}});
@@ -88,6 +127,7 @@ export function tradeHistory(url: string, rpc: PublicClient, confirmations: bigi
             first.args.amount0In + first.args.amount1In, last.args.amount0Out ? output.token0 : output.token1,
             last.args.amount0Out + last.args.amount1Out);
           await record(tx.hash, -1, tx.from, 'cadinal', tx.blockNumber, volume, asset);
+          await matchOutput(tx.hash, -1, tx, last.args.amount0Out + last.args.amount1Out);
         }
       }
       if (qwap?.executor) {
@@ -97,9 +137,14 @@ export function tradeHistory(url: string, rpc: PublicClient, confirmations: bigi
           for (const log of await rpc.getLogs({...range,address:qwap.executor.address,event:executed,args:{router:qwap.router}})) {
             await record(log.transactionHash,log.logIndex,log.args.wallet,'qwap',log.blockNumber,
               stableVolume(log.args.tokenIn, log.args.grossInput - log.args.feeAmount, log.args.tokenOut, log.args.output), log.args.tokenIn, {token: log.args.tokenIn, amount: log.args.feeAmount});
+            const tx = await rpc.getTransaction({hash:log.transactionHash});
+            if (tx.to?.toLowerCase() === qwap.executor.address.toLowerCase()) {
+              await matchOutput(log.transactionHash, log.logIndex, tx, log.args.output);
+            }
           }
         }
       }
+      await indexWithdrawals(sql,toBlock);
       if ((await rpc.getBlock({blockNumber:toBlock})).hash !== anchor.hash) throw new Error('Chain changed');
       await sql`insert into cadinal_trade_cursor(scope,height,hash,checked_at)
         values (${scope},${String(toBlock)},${anchor.hash},case when ${toBlock === head} then clock_timestamp() end)
@@ -123,9 +168,54 @@ export function tradeHistory(url: string, rpc: PublicClient, confirmations: bigi
         await sql`alter table cadinal_trade_events add column if not exists fee_token text, add column if not exists fee_amount numeric(78,0)`;
         await sql`alter table cadinal_trade_pairs add column if not exists token0 text, add column if not exists token1 text`;
         await sql`alter table cadinal_trade_events add column if not exists stable_volume numeric(78,0), add column if not exists input_asset text`;
+        await sql`alter table cadinal_trade_events add column if not exists expected_out numeric(78,0), add column if not exists actual_out numeric(78,0)`;
+        await sql`create table if not exists cadinal_withdrawal_cursor(scope text primary key,height bigint not null,hash text not null)`;
+        await sql`create table if not exists cadinal_withdrawal_events(scope text, hash text,event_index integer,pair text not null,
+          amount0 numeric(78,0) not null, amount1 numeric(78,0) not null,primary key(scope,hash,event_index))`;
+        await sql`create table if not exists cadinal_prepared_quotes (
+          scope text not null, wallet text not null, target text not null, calldata_hash text not null,
+          native_value numeric(78,0) not null, expected_output numeric(78,0), quote_block bigint not null,
+          recorded_at timestamptz not null default now(),
+          primary key(scope,wallet,target,calldata_hash,native_value)
+        )`;
+        await sql`create index if not exists cadinal_prepared_quotes_time on cadinal_prepared_quotes(recorded_at)`;
         await sql`create index if not exists cadinal_trade_time on cadinal_trade_events(scope, block_time)`;
       });
       poll();
+    },
+    async recordPreparation(tx: {from:string; to:string; data:Hex; value:string}, output:string, block:string) {
+      await db`insert into cadinal_prepared_quotes(scope,wallet,target,calldata_hash,native_value,expected_output,quote_block)
+        values (${scope},${tx.from.toLowerCase()},${tx.to.toLowerCase()},${keccak256(tx.data)},${tx.value},${output},${block})
+        on conflict(scope,wallet,target,calldata_hash,native_value) do update set
+          expected_output=case when cadinal_prepared_quotes.expected_output=excluded.expected_output
+            then excluded.expected_output else null end,
+          quote_block=greatest(cadinal_prepared_quotes.quote_block,excluded.quote_block)`;
+    },
+    async withdrawals() {
+      return readConfirmed(async sql => {
+        const cursor = await sql`select 1 from cadinal_withdrawal_cursor w join cadinal_trade_cursor t using(scope)
+          where w.scope=${scope} and w.height=t.height and w.hash=t.hash`;
+        if (!cursor.length) return {status:'indexing'};
+        const rows = await sql`select lower(side.token) as token,sum(side.amount)::text as raw
+          from cadinal_withdrawal_events e join cadinal_trade_pairs p on e.scope=p.scope and e.pair=lower(p.address)
+          cross join lateral (values (p.token0,e.amount0),(p.token1,e.amount1)) side(token,amount)
+          where e.scope=${scope} group by lower(side.token) order by lower(side.token)`;
+        const totals = rows.flatMap(row => {
+          const token = venue.tokens.find(t => t.address.toLowerCase() === row.token);
+          return token ? [{symbol:token.symbol,amount:formatUnits(BigInt(row.raw),token.decimals)}] : [];
+        });
+        return {status:'ready',totals};
+      });
+    },
+    async slippage(days: number) {
+      return readConfirmed(async sql => {
+        const firstDay = Math.floor(Date.now()/86400000) - days + 1;
+        const rows = await sql`select block_time / 86400 as day, count(*) as samples,
+          avg((expected_out - actual_out) * 100 / expected_out)::float8 as percent
+          from cadinal_trade_events where scope=${scope} and block_time >= ${firstDay*86400}
+          and expected_out > 0 and actual_out is not null group by 1 order by 1`;
+        return {status:'ready', points:rows.map(row => ({day:Number(row.day), percent:Number(row.percent), samples:Number(row.samples)}))};
+      });
     },
     async fees(days: number) {
       if (!qwap?.executor) return {status:'disabled'};

@@ -5,6 +5,7 @@ import type { NativeReader, NativeRequest } from './services/prepare-native.js';
 import { authorizedMetrics, readMetricsToken } from './services/metrics.js';
 import { createExplorerLinks } from './config/explorer-links.js';
 import type { Metrics } from './services/metrics.js';
+import type { Hex } from 'viem';
 import type { FastifyRequest } from 'fastify';
 import { AdditionPreparer } from './services/prepare-addition.js';
 import type { AdditionRequest } from './services/prepare-addition.js';
@@ -48,7 +49,7 @@ export interface AppOptions {
   removalExecution?: ExecutionReader;
   additionExecution?: ExecutionReader;
   tracker?: TransactionTracker;
-  trades?: { tradeCounts(days: number, symbol?: string): Promise<unknown>; topUsers(page: number): Promise<unknown>; dailyUsers(days: number, growth?: boolean, symbol?: string): Promise<unknown>; fees(days: number): Promise<unknown>; transactions(range: string): Promise<unknown>; snapshot(): Promise<unknown> };
+  trades?: { withdrawals(): Promise<unknown>; slippage(days: number): Promise<unknown>; recordPreparation(tx: {from:string; to:string; data:Hex; value:string}, output:string, block:string): Promise<void>; tradeCounts(days: number, symbol?: string): Promise<unknown>; topUsers(page: number): Promise<unknown>; dailyUsers(days: number, growth?: boolean, symbol?: string): Promise<unknown>; fees(days: number): Promise<unknown>; transactions(range: string): Promise<unknown>; snapshot(): Promise<unknown> };
   analyticsUsers?: { snapshot(): Promise<AnalyticsUsersSnapshot> };
   now?: () => number;
 }
@@ -152,6 +153,16 @@ export async function buildApp(options: AppOptions = {}) {
       return reply.code(400).send({error:'INVALID_ASSET'});
     }
     return options.trades.dailyUsers(days, series === 'growth', asset);
+  });
+  app.get('/v1/analytics/withdrawals', { config: { rateLimit: { max: 12, timeWindow: '1 minute' } } }, async (_request, reply) => {
+    if (!options.trades) return reply.code(503).send({error:'ANALYTICS_NOT_CONFIGURED'});
+    return options.trades.withdrawals();
+  });
+  app.get<{ Querystring: { range?: string } }>('/v1/analytics/slippage', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request, reply) => {
+    const days = new Map([['D',1],['W',7],['M',30],['Y',365]]).get(request.query.range ?? 'M');
+    if (!days) return reply.code(400).send({error:'INVALID_RANGE'});
+    if (!options.trades) return reply.code(503).send({error:'ANALYTICS_NOT_CONFIGURED'});
+    return options.trades.slippage(days);
   });
   app.get<{ Querystring: { range?: string } }>('/v1/analytics/fees', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request, reply) => {
     const periods = new Map([['24h', 1], ['7d', 7], ['30d', 30]]);
@@ -320,7 +331,14 @@ export async function buildApp(options: AppOptions = {}) {
     } },
   }, async (request, reply) => {
     if (!preparer) return reply.code(503).send({ error: 'TRANSACTION_PREPARATION_DISABLED' });
-    try { return await preparer.prepare(request.body.quoteId, request.body.wallet, request.body.deadlineSeconds); }
+    try {
+      const result = await preparer.prepare(request.body.quoteId, request.body.wallet, request.body.deadlineSeconds);
+      if (result.status === 'prepared' && options.trades) {
+        await options.trades.recordPreparation(result.transaction, result.quotedAmountOut, String(result.simulation.blockNumber))
+          .catch(() => request.log.warn('Analytics quote capture unavailable'));
+      }
+      return result;
+    }
     catch (error) {
       if (error instanceof QuoteError) return reply.code(error.status).send({ error: error.code });
       throw error;
