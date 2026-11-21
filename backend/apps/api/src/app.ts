@@ -28,7 +28,6 @@ import type { Redis } from 'ioredis';
 import { SwapPreparer } from './services/prepare-swap.js';
 import type { ExecutionReader } from './services/prepare-swap.js';
 import type { TransactionTracker } from './services/transaction-status.js';
-import type { AnalyticsUsersSnapshot } from './services/analytics-users.js';
 export interface AppOptions {
   walletAuthEnabled?: boolean;
   metrics?: Metrics;
@@ -49,8 +48,7 @@ export interface AppOptions {
   removalExecution?: ExecutionReader;
   additionExecution?: ExecutionReader;
   tracker?: TransactionTracker;
-  trades?: { withdrawals(): Promise<unknown>; slippage(days: number): Promise<unknown>; recordPreparation(tx: {from:string; to:string; data:Hex; value:string}, output:string, block:string): Promise<void>; tradeCounts(days: number, symbol?: string): Promise<unknown>; topUsers(page: number): Promise<unknown>; dailyUsers(days: number, growth?: boolean, symbol?: string): Promise<unknown>; fees(days: number): Promise<unknown>; transactions(range: string): Promise<unknown>; snapshot(): Promise<unknown> };
-  analyticsUsers?: { snapshot(): Promise<AnalyticsUsersSnapshot> };
+  trades?: { users(): Promise<unknown>; withdrawals(): Promise<unknown>; slippage(days: number): Promise<unknown>; recordPreparation(tx: {from:string; to:string; data:Hex; value:string}, output:string, block:string): Promise<void>; tradeCounts(days: number, symbol?: string): Promise<unknown>; topUsers(page: number): Promise<unknown>; dailyUsers(days: number, growth?: boolean, symbol?: string): Promise<unknown>; fees(days: number): Promise<unknown>; transactions(range: string): Promise<unknown>; snapshot(): Promise<unknown> };
   now?: () => number;
 }
 
@@ -84,7 +82,7 @@ export async function buildApp(options: AppOptions = {}) {
       liquidityAddition: { enabled: !!addition, venues: addition ? poolVenues : [] },
       liquidityRemoval: { enabled: !!removal, venues: removal ? poolVenues : [] },
       transactionTracking: { enabled: !!options.tracker },
-      analyticsUsers: { enabled: !!options.analyticsUsers, metric: 'unique_successful_swap_or_lp_wallets' },
+      analyticsUsers: { enabled: !!options.trades, metric: 'unique_successful_swap_or_lp_wallets' },
       nativeWrapping: { enabled: !!nativePreparer, operations: ['wrap', 'unwrap'] },
     },
     restrictions: {
@@ -182,8 +180,8 @@ export async function buildApp(options: AppOptions = {}) {
     return options.trades.snapshot();
   });
   app.get('/v1/analytics/users', { config: { rateLimit: { max: 12, timeWindow: '1 minute' } } }, async (_request, reply) => {
-    if (!options.analyticsUsers) return reply.code(503).send({ error: 'ANALYTICS_NOT_CONFIGURED' });
-    return options.analyticsUsers.snapshot();
+    if (!options.trades) return reply.code(503).send({ error: 'ANALYTICS_NOT_CONFIGURED' });
+    return options.trades.users();
   });
   app.get('/health/ready', { config: { rateLimit: false } }, async (_request, reply) => options.readiness?.()
     ? { status: 'ok', scope: 'dependencies' }

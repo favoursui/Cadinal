@@ -14,7 +14,6 @@ import { createQwapReader, QwapQuotes } from './adapters/qwap.js';
 import { createExecutionReader } from './services/prepare-swap.js';
 import { VenueQuotes } from './services/venue-quotes.js';
 import { createStatusReader, TransactionTracker } from './services/transaction-status.js';
-import { UniqueUserIndexer } from './services/analytics-users.js';
 import { tradeHistory } from './services/trade-history.js';
 async function start() {
   const venues = configuredVenues();
@@ -48,7 +47,6 @@ async function start() {
   const rpcClient = createConfiguredClient(process.env, budget, metrics);
   const quoteReader = createQwapReader(rpcClient);
   const analyticsConfirmations = BigInt(Math.max(runtime.transactionConfirmations, 12));
-  const analyticsUsers = new UniqueUserIndexer(rpcClient, venues, redis, runtime.redisPrefix, analyticsConfirmations);
   const trades = process.env.DATABASE_URL ? tradeHistory(process.env.DATABASE_URL, rpcClient, analyticsConfirmations, venues.find(v => v.id === 'qwap')) : undefined;
   const adapters = venues.map(venue => new QwapQuotes(quoteReader, Date.now, venue));
   readiness = new ReadinessMonitor(async () => {
@@ -82,26 +80,23 @@ async function start() {
       ...(process.env.LIQUIDITY_PREPARATION_ENABLED === 'true' ? { removalExecution: createRemovalReader(rpcClient), additionExecution: createAdditionReader(rpcClient) } : {}),
       tracker: new TransactionTracker(createStatusReader(rpcClient), Date.now, redis ? new RedisTransactionHistory(redis, runtime.redisPrefix) : undefined, BigInt(runtime.transactionConfirmations)),
       ...(trades ? { trades } : {}),
-      analyticsUsers,
       ...(adapters.length > 0 ? { quotes: new VenueQuotes(quoteReader, adapters), pools: adapters, wallets: adapters } : {}),
       ...(process.env.SWAP_PREPARATION_ENABLED === 'true' ? { execution: createExecutionReader(rpcClient), nativeExecution: createNativeReader(rpcClient) } : {}),
     });
-    app.addHook('onClose', async () => { analyticsUsers.stop(); await trades?.stop(); await readiness?.close(); redis?.disconnect(); });
+    app.addHook('onClose', async () => { await trades?.stop(); await readiness?.close(); redis?.disconnect(); });
     let closing = false;
     const shutdown = () => {
       if (closing) return;
       closing = true;
       readiness?.stop();
-      analyticsUsers.stop();
       const deadline = setTimeout(() => { redis?.disconnect(); process.exit(1); }, 15000);
       deadline.unref();
       void app.close().catch(() => { process.exitCode = 1; }).finally(() => { clearTimeout(deadline); });
     };
     for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, shutdown);
-    try { await app.listen({ port: Number(port), host: runtime.host }); analyticsUsers.start(); }
+    try { await app.listen({ port: Number(port), host: runtime.host }); }
     catch (error) { await app.close(); throw error; }
   } catch (error) {
-    analyticsUsers.stop();
     await trades?.stop();
     readiness.stop();
     redis?.disconnect();

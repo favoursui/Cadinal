@@ -14,6 +14,7 @@
     "test": "tsx --test apps/api/test/*.test.ts",
     "check": "npm run typecheck && npm test && npm run build && npm run test:deployment && npm run test:venues && npm run test:pool",
     "audit:dependencies": "npm audit --audit-level=moderate",
+    "test:analytics": "node --import tsx scripts/test-trade-history.mjs",
     "test:fork": "npm run build && node scripts/test-qwap-fork.mjs",
     "test:contracts": "node scripts/prepare-amm-artifacts.mjs && forge test --root contracts",
     "test:cadinal-fork": "npm run build && node scripts/test-cadinal-fork.mjs",

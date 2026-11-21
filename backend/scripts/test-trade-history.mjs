@@ -5,6 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import postgres from 'postgres';
 import { keccak256 } from 'viem';
 import { QWAP_VENUE } from '../apps/api/src/adapters/venue.ts';
+import { buildApp } from '../apps/api/src/app.ts';
 import { tradeHistory } from '../apps/api/src/services/trade-history.ts';
 import { CADINAL_VENUE } from '../apps/api/src/adapters/cadinal-registry.ts';
 
@@ -18,15 +19,17 @@ const timestamp = BigInt(Math.floor(Date.now()/1000));
 const token0 = CADINAL_VENUE.tokens.find(t => t.symbol === 'USDC').address;
 const token1 = CADINAL_VENUE.tokens.find(t => t.symbol === 'WQMS').address;
 let blockHash = '0x' + 'ab'.repeat(32);
+const lpWallet = '0x' + '77'.repeat(20);
 let sender = wallet;
 let swaps = [1,2];
 let logRequests = 0;
 const rpc = {
   getBlockNumber: async () => blockNumber + 12n,
   getBlock: async () => ({hash:blockHash, timestamp}),
-  getTransaction: async ({hash}) => ({hash, input:"0x1234", value:0n, blockNumber, from:sender, to:CADINAL_VENUE.router}),
+  getTransaction: async ({hash}) => ({hash, input:"0x1234", value:0n, blockNumber, from:hash.endsWith("aa") ? lpWallet : sender, to:CADINAL_VENUE.router}),
   getLogs: async ({event}) => {
     logRequests++;
+    if (event.name === 'Mint') return swaps.length === 2 ? ['aa','bb'].map(id => ({transactionHash:'0x'+id.repeat(32)})) : [];
     if (event.name === 'Burn') return swaps.length === 2 ? [{address:pair, transactionHash:'0x'+'aa'.repeat(32), logIndex:7,
       args:{amount0:1234567n,amount1:10n**18n}}] : [];
     return event.name === 'PairCreated' ? [{args:{pair,token0,token1}}] :
@@ -36,6 +39,15 @@ const rpc = {
 };
 let index;
 let reader;
+let app;
+async function usersResponse() {
+  const response = await app.inject({method:'GET', url:'/v1/analytics/users'});
+  assert.equal(response.statusCode,200);
+  const data = response.json();
+  assert.equal(data.chainId,19480);
+  assert.equal(data.metric,'unique_successful_swap_or_lp_wallets');
+  return data;
+}
 async function waitForSnapshot(matches) {
   const until = Date.now() + 20000;
   while (Date.now() < until) {
@@ -54,6 +66,12 @@ try {
   assert.deepEqual(snapshot, {status:'ready', swaps:'2', traders:'1', stableVolume:'2', stableVolume24h:'2'});
   reader = tradeHistory(url.href, rpc, 12n);
   assert.deepEqual(await reader.snapshot(), snapshot, 'a separate API client should see committed readiness');
+  app = await buildApp({trades:reader});
+  const users = await usersResponse();
+  assert.equal(users.status,'ready');
+  assert.equal(users.totalUsers,'2');
+  assert.deepEqual(users.indexedThrough,{cadinal:String(blockNumber)});
+  assert.deepEqual(users.venues,['cadinal']);
   const prepared = {from:wallet, to:CADINAL_VENUE.router, data:'0x1234', value:'0'};
   await index.recordPreparation(prepared, '100', '356479');
   await index.recordPreparation(prepared, '100', '356479');
@@ -64,6 +82,7 @@ try {
   const withdrawn = await index.withdrawals();
   assert.equal(withdrawn.status,'ready');
   assert.deepEqual(Object.fromEntries(withdrawn.totals.map(t => [t.symbol,t.amount])),{USDC:'1.234567', WQMS:'1'});
+  assert.equal((await index.users()).totalUsers,"2", "repeat LP and swap actions count once per wallet");
   const active = await index.dailyUsers(7,false,'USDC');
   assert.equal(active.buckets.reduce((sum,b) => sum + b.count,0),1);
   assert.ok((await index.dailyUsers(7,false,'WQMS')).buckets.every(b => b.count === 0));
@@ -88,6 +107,7 @@ try {
   assert.deepEqual(recovered, {status:'ready', swaps:'1', traders:'1', stableVolume:'1', stableVolume24h:'1'});
   assert.deepEqual((await index.topUsers(1)).users,[{wallet:sender,stableVolumeRaw:'1000000'}]);
   assert.deepEqual(await index.withdrawals(),{status:"ready",totals:[]});
+  assert.equal((await index.users()).totalUsers,"1", "reorg removes orphaned LP wallets");
   const measured = await index.slippage(7);
   assert.deepEqual(measured.points,[{day:Number(timestamp/86400n), samples:1, percent:50}]);
   assert.deepEqual(await reader.snapshot(), recovered);
@@ -96,6 +116,10 @@ try {
   await admin`update ${admin(schema)}.cadinal_trade_cursor set checked_at=now() - interval '61 seconds'`;
   assert.deepEqual(await reader.snapshot(), {status:'indexing'});
 
+  const stale = await usersResponse();
+  assert.equal(stale.status,'indexing');
+  assert.equal(stale.totalUsers,null);
+  assert.deepEqual(stale.indexedThrough,{});
   const executor = '0x' + '44'.repeat(20);
   const code = '0x6000';
   const qwap = {...QWAP_VENUE, executor:{address:executor, codeHash:keccak256(code), treasury:sender, feeBps:10}};
@@ -121,6 +145,7 @@ try {
   await index.start();
   assert.deepEqual(await waitForSnapshot(value => value.status === 'ready'),
     {status:'ready', swaps:'2', traders:'1', stableVolume:'2.498', stableVolume24h:'2.498'});
+  assert.equal((await index.users()).totalUsers,"1", "only attributed QWAP swaps count");
   const routed = await index.transactions('24H');
   assert.equal(routed.buckets.reduce((sum,b) => sum + b.count,0),1, 'two executor swaps share one transaction');
   for (const days of [1,7,30]) {
@@ -130,6 +155,7 @@ try {
   }
   console.log('PostgreSQL trade history checks passed');
 } finally {
+  await app?.close();
   await reader?.stop();
   await index?.stop();
   await admin`drop schema if exists ${admin(schema)} cascade`;
