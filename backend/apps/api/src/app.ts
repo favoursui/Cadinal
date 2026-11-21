@@ -48,7 +48,7 @@ export interface AppOptions {
   removalExecution?: ExecutionReader;
   additionExecution?: ExecutionReader;
   tracker?: TransactionTracker;
-  trades?: { snapshot(): Promise<unknown> };
+  trades?: { transactions(range: string): Promise<unknown>; snapshot(): Promise<unknown> };
   analyticsUsers?: { snapshot(): Promise<AnalyticsUsersSnapshot> };
   now?: () => number;
 }
@@ -128,6 +128,12 @@ export async function buildApp(options: AppOptions = {}) {
   app.get('/', async () => ({ message: 'you probably shouldnt be here.', status: 'OK' }));
   app.get('/health/live', { config: { rateLimit: false } }, async () => ({ status: 'ok', chainId: CHAIN_ID }));
   app.get('/v1/capabilities', async () => capabilities);
+  app.get<{ Querystring: { range?: string } }>('/v1/analytics/transactions', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request, reply) => {
+    const range = request.query.range ?? '24H';
+    if (!['24H','7D','30D','90D','1Y','ALL'].includes(range)) return reply.code(400).send({error:'INVALID_RANGE'});
+    if (!options.trades) return reply.code(503).send({error:'ANALYTICS_NOT_CONFIGURED'});
+    return options.trades.transactions(range);
+  });
   app.get('/v1/analytics/trades', { config: { rateLimit: { max: 12, timeWindow: '1 minute' } } }, async (_request, reply) => {
     if (!options.trades) return reply.code(503).send({error: 'ANALYTICS_NOT_CONFIGURED'});
     return options.trades.snapshot();
