@@ -125,6 +125,16 @@ export function tradeHistory(url: string, rpc: PublicClient, confirmations: bigi
       });
       return {status:'ready', totals};
     },
+    async topUsers(page: number) {
+      if (Date.now() - fresh > 60000) return {status:'indexing'};
+      const rows = await db`select wallet, sum(stable_volume)::text as volume
+        from cadinal_trade_events where scope=${scope} and stable_volume > 0
+        group by wallet order by sum(stable_volume) desc, wallet asc
+        limit 11 offset ${(page - 1) * 10}`;
+      return {status:'ready', hasNext:rows.length > 10, users:rows.slice(0,10).map(row => ({
+        wallet:row.wallet, stableVolumeRaw:row.volume,
+      }))};
+    },
     async dailyUsers(days: number) {
       if (Date.now() - fresh > 60000) return {status:'indexing'};
       const today = Math.floor(Date.now() / 86400000);
