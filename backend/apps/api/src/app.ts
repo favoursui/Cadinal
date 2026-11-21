@@ -48,6 +48,7 @@ export interface AppOptions {
   removalExecution?: ExecutionReader;
   additionExecution?: ExecutionReader;
   tracker?: TransactionTracker;
+  trades?: { snapshot(): Promise<unknown> };
   analyticsUsers?: { snapshot(): Promise<AnalyticsUsersSnapshot> };
   now?: () => number;
 }
@@ -127,6 +128,10 @@ export async function buildApp(options: AppOptions = {}) {
   app.get('/', async () => ({ message: 'you probably shouldnt be here.', status: 'OK' }));
   app.get('/health/live', { config: { rateLimit: false } }, async () => ({ status: 'ok', chainId: CHAIN_ID }));
   app.get('/v1/capabilities', async () => capabilities);
+  app.get('/v1/analytics/trades', { config: { rateLimit: { max: 12, timeWindow: '1 minute' } } }, async (_request, reply) => {
+    if (!options.trades) return reply.code(503).send({error: 'ANALYTICS_NOT_CONFIGURED'});
+    return options.trades.snapshot();
+  });
   app.get('/v1/analytics/users', { config: { rateLimit: { max: 12, timeWindow: '1 minute' } } }, async (_request, reply) => {
     if (!options.analyticsUsers) return reply.code(503).send({ error: 'ANALYTICS_NOT_CONFIGURED' });
     return options.analyticsUsers.snapshot();

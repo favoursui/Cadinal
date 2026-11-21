@@ -105,3 +105,9 @@ docker compose down
 ```
 
 The API inherits the image liveness health check. Check `/health/ready` separately for RPC/Redis readiness. `docker compose down` retains Redis data; `down -v` deletes it. Redis uses append-only persistence and a no-eviction policy so budget keys are not evicted under memory pressure. Monitor Redis memory and disk usage. This Compose setup is for a single host; Railway continues to use its Dockerfile and managed service variables. No monitoring collector or alert delivery is started by Compose.
+
+### Trade analytics
+
+On Railway, add PostgreSQL and reference its private DATABASE_URL in the API service. Redeploy the API. For Compose, set POSTGRES_PASSWORD to a random URL-safe password in the root .env and set DATABASE_URL to postgres://cadinal:<password>@postgres:5432/cadinal using that password. Start with docker compose --profile analytics up -d --build. Keep database credentials on the backend.
+
+The API creates its analytics tables and resumes a confirmed QMS testnet backfill from block 356480. GET /v1/analytics/trades reports indexing until caught up. The totals cover direct Cadinal router transactions with a Cadinal pair swap and verified QWAP executor events when configured. Router-direct QWAP traffic has no reliable Cadinal attribution. Total Traders counts distinct wallets within that coverage.
