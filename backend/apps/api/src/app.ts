@@ -28,6 +28,17 @@ import type { Redis } from 'ioredis';
 import { SwapPreparer } from './services/prepare-swap.js';
 import type { ExecutionReader } from './services/prepare-swap.js';
 import type { TransactionTracker } from './services/transaction-status.js';
+type DateQuery = {range?:string; from?:string; to?:string};
+function customDates({range,from,to}: DateQuery) {
+  if (from === undefined && to === undefined) return undefined;
+  function valid(value: unknown): value is string {
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const time = Date.parse(value);
+    return Number.isFinite(time) && new Date(time).toISOString().slice(0,10) === value;
+  }
+  if (range !== undefined || !valid(from) || !valid(to) || from > to || to > new Date().toISOString().slice(0,10)) return null;
+  return {start:Date.parse(from)/1000,end:Date.parse(to)/1000+86400};
+}
 export interface AppOptions {
   walletAuthEnabled?: boolean;
   metrics?: Metrics;
@@ -48,7 +59,7 @@ export interface AppOptions {
   removalExecution?: ExecutionReader;
   additionExecution?: ExecutionReader;
   tracker?: TransactionTracker;
-  trades?: { users(): Promise<unknown>; withdrawals(): Promise<unknown>; slippage(days: number): Promise<unknown>; recordPreparation(tx: {from:string; to:string; data:Hex; value:string}, output:string, block:string): Promise<void>; tradeCounts(days: number, symbol?: string): Promise<unknown>; topUsers(page: number): Promise<unknown>; dailyUsers(days: number, growth?: boolean, symbol?: string): Promise<unknown>; fees(days: number): Promise<unknown>; transactions(range: string): Promise<unknown>; snapshot(): Promise<unknown> };
+  trades?: { users(): Promise<unknown>; withdrawals(): Promise<unknown>; slippage(days: number): Promise<unknown>; recordPreparation(tx: {from:string; to:string; data:Hex; value:string}, output:string, block:string): Promise<void>; tradeCounts(days: number, symbol?: string): Promise<unknown>; topUsers(page: number): Promise<unknown>; dailyUsers(days: number, growth?: boolean, symbol?: string): Promise<unknown>; fees(days: number): Promise<unknown>; transactions(range: string, dates?: {start:number; end:number}): Promise<unknown>; snapshot(): Promise<unknown> };
   now?: () => number;
 }
 
@@ -169,7 +180,13 @@ export async function buildApp(options: AppOptions = {}) {
     if (!options.trades) return reply.code(503).send({error:'ANALYTICS_NOT_CONFIGURED'});
     return options.trades.fees(days);
   });
-  app.get<{ Querystring: { range?: string } }>('/v1/analytics/transactions', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request, reply) => {
+  app.get<{ Querystring: { range?: string; from?: string; to?: string } }>('/v1/analytics/transactions', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request, reply) => {
+    const dates = customDates(request.query);
+    if (dates === null) return reply.code(400).send({error:'INVALID_RANGE'});
+    if (dates) {
+      if (!options.trades) return reply.code(503).send({error:'ANALYTICS_NOT_CONFIGURED'});
+      return options.trades.transactions('CUSTOM', dates);
+    }
     const range = request.query.range ?? '24H';
     if (!['24H','7D','30D','90D','1Y','ALL'].includes(range)) return reply.code(400).send({error:'INVALID_RANGE'});
     if (!options.trades) return reply.code(503).send({error:'ANALYTICS_NOT_CONFIGURED'});

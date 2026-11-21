@@ -322,11 +322,11 @@ export function tradeHistory(url: string, rpc: PublicClient, confirmations: bigi
         }))};
       });
     },
-    async transactions(range: string) {
+    async transactions(range: string, dates?: {start:number; end:number}) {
       return readConfirmed(async sql => {
         const days: Record<string, number> = {'24H':1,'7D':7,'30D':30,'90D':90,'1Y':365};
-        const end = Math.floor(Date.now() / 1000) + 1;
-        let start = end - (days[range] ?? 1) * 86400;
+        const end = Math.min(dates?.end ?? Infinity, Math.floor(Date.now() / 1000) + 1);
+        let start = dates?.start ?? (end - (days[range] ?? 1) * 86400);
         if (range === 'ALL') {
           const [first] = await sql`select min(block_time) as oldest from cadinal_trade_events where scope=${scope}`;
           start = Number(first?.oldest ?? start);
