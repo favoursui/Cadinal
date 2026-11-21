@@ -23,12 +23,13 @@ export function tradeHistory(url: string, rpc: PublicClient, confirmations: bigi
   let running: Promise<void> | undefined;
   let fresh = 0;
   async function tick() {
-    await db.begin(async sql => {
+    const caughtUp = await db.begin(async sql => {
       const [lock] = await sql`select pg_try_advisory_xact_lock(19480, 176) as acquired`;
       if (!lock?.acquired) return;
       const head = await rpc.getBlockNumber() - confirmations;
-      if (head < 356480n) return;
+      if (head < 356480n) { fresh = 0; return false; }
       const [checkpoint] = await sql`select height, hash from cadinal_trade_cursor where scope=${scope}`;
+      if (checkpoint && BigInt(checkpoint.height) > head) { fresh = 0; return false; }
       if (checkpoint && (await rpc.getBlock({blockNumber: BigInt(checkpoint.height)})).hash !== checkpoint.hash) {
         await sql`delete from cadinal_trade_cursor where scope=${scope}`;
         await sql`delete from cadinal_trade_pairs where scope=${scope}`;
@@ -37,7 +38,7 @@ export function tradeHistory(url: string, rpc: PublicClient, confirmations: bigi
         return;
       }
       const fromBlock = checkpoint ? BigInt(checkpoint.height) + 1n : 356480n;
-      if (fromBlock > head) { fresh = Date.now(); return; }
+      if (fromBlock > head) return true;
       const toBlock = head < fromBlock + 999n ? head : fromBlock + 999n;
       const anchor = await rpc.getBlock({blockNumber: toBlock});
       const range = {fromBlock, toBlock, strict: true} as const;
@@ -90,8 +91,9 @@ export function tradeHistory(url: string, rpc: PublicClient, confirmations: bigi
       }
       if ((await rpc.getBlock({blockNumber:toBlock})).hash !== anchor.hash) throw new Error('Chain changed');
       await sql`insert into cadinal_trade_cursor values (${scope},${String(toBlock)},${anchor.hash}) on conflict(scope) do update set height=excluded.height, hash=excluded.hash`;
-      if (toBlock === head) fresh = Date.now();
+      return toBlock === head;
     });
+    if (caughtUp) fresh = Date.now();
   }
   function poll() {
     running = tick().catch(() => {fresh = 0; console.warn('Trade analytics indexing delayed');}).finally(() => {
@@ -153,7 +155,7 @@ export function tradeHistory(url: string, rpc: PublicClient, confirmations: bigi
         return {start:day*86400, count, cumulative};
       })};
     },
-    async dailyUsers(days: number, growth = false) {
+    async dailyUsers(days: number, growth = false, symbol?: string) {
       if (Date.now() - fresh > 60000) return {status:'indexing'};
       const today = Math.floor(Date.now() / 86400000);
       const first = today - days + 1;
@@ -172,9 +174,12 @@ export function tradeHistory(url: string, rpc: PublicClient, confirmations: bigi
           return {start:day * 86400, count, cumulative};
         })};
       }
+      const token = venue.tokens.find(item => item.symbol === symbol);
+      if (symbol !== undefined && !token) throw new Error('UNKNOWN_ANALYTICS_ASSET');
       const rows = await db`select block_time / 86400 as day, count(distinct wallet)::text as users
         from cadinal_trade_events where scope=${scope} and block_time >= ${first * 86400}
-        and block_time < ${(today + 1) * 86400} group by 1`;
+        and block_time < ${(today + 1) * 86400}
+        ${token ? db`and input_asset=${token.address.toLowerCase()}` : db``} group by 1`;
       const counts = new Map(rows.map(row => [Number(row.day), Number(row.users)]));
       return {status:'ready', buckets:Array.from({length:days}, (_, index) => ({
         start:(first + index) * 86400, count:counts.get(first + index) ?? 0,

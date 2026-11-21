@@ -48,7 +48,7 @@ export interface AppOptions {
   removalExecution?: ExecutionReader;
   additionExecution?: ExecutionReader;
   tracker?: TransactionTracker;
-  trades?: { tradeCounts(days: number, symbol?: string): Promise<unknown>; topUsers(page: number): Promise<unknown>; dailyUsers(days: number, growth?: boolean): Promise<unknown>; fees(days: number): Promise<unknown>; transactions(range: string): Promise<unknown>; snapshot(): Promise<unknown> };
+  trades?: { tradeCounts(days: number, symbol?: string): Promise<unknown>; topUsers(page: number): Promise<unknown>; dailyUsers(days: number, growth?: boolean, symbol?: string): Promise<unknown>; fees(days: number): Promise<unknown>; transactions(range: string): Promise<unknown>; snapshot(): Promise<unknown> };
   analyticsUsers?: { snapshot(): Promise<AnalyticsUsersSnapshot> };
   now?: () => number;
 }
@@ -141,13 +141,17 @@ export async function buildApp(options: AppOptions = {}) {
     if (!options.trades) return reply.code(503).send({error:'ANALYTICS_NOT_CONFIGURED'});
     return options.trades.topUsers(Number(page));
   });
-  app.get<{ Querystring: { range?: string; series?: string } }>('/v1/analytics/daily-users', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request, reply) => {
+  app.get<{ Querystring: { range?: string; series?: string; asset?: string } }>('/v1/analytics/daily-users', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request, reply) => {
     const days = new Map([['D',1], ['W',7], ['M',30], ['Y',365]]).get(request.query.range ?? 'M');
     if (!days) return reply.code(400).send({error:'INVALID_RANGE'});
     if (!options.trades) return reply.code(503).send({error:'ANALYTICS_NOT_CONFIGURED'});
     const series = request.query.series ?? 'active';
     if (series !== 'active' && series !== 'growth') return reply.code(400).send({error:'INVALID_SERIES'});
-    return options.trades.dailyUsers(days, series === 'growth');
+    const asset = request.query.asset;
+    if (asset !== undefined && (series === 'growth' || !['WQMS','USDC','USDT','WBTC','WETH'].includes(asset))) {
+      return reply.code(400).send({error:'INVALID_ASSET'});
+    }
+    return options.trades.dailyUsers(days, series === 'growth', asset);
   });
   app.get<{ Querystring: { range?: string } }>('/v1/analytics/fees', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request, reply) => {
     const periods = new Map([['24h', 1], ['7d', 7], ['30d', 30]]);
