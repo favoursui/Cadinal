@@ -31,6 +31,7 @@ const rpc = {
   },
 };
 let index;
+let reader;
 async function waitForSnapshot(matches) {
   const until = Date.now() + 20000;
   while (Date.now() < until) {
@@ -47,6 +48,8 @@ try {
   await index.start();
   const snapshot = await waitForSnapshot(value => value.status === "ready");
   assert.deepEqual(snapshot, {status:'ready', swaps:'2', traders:'1', stableVolume:'2', stableVolume24h:'2'});
+  reader = tradeHistory(url.href, rpc, 12n);
+  assert.deepEqual(await reader.snapshot(), snapshot, 'a separate API client should see committed readiness');
   const active = await index.dailyUsers(7,false,'USDC');
   assert.equal(active.buckets.reduce((sum,b) => sum + b.count,0),1);
   assert.ok((await index.dailyUsers(7,false,'WQMS')).buckets.every(b => b.count === 0));
@@ -69,8 +72,14 @@ try {
   const recovered = await waitForSnapshot(value => value.status === 'ready' && value.swaps === '1');
   assert.deepEqual(recovered, {status:'ready', swaps:'1', traders:'1', stableVolume:'1', stableVolume24h:'1'});
   assert.deepEqual((await index.topUsers(1)).users,[{wallet:sender,stableVolumeRaw:'1000000'}]);
+  assert.deepEqual(await reader.snapshot(), recovered);
+  await index.stop();
+  index = undefined;
+  await admin`update ${admin(schema)}.cadinal_trade_cursor set checked_at=now() - interval '61 seconds'`;
+  assert.deepEqual(await reader.snapshot(), {status:'indexing'});
   console.log('PostgreSQL trade history checks passed');
 } finally {
+  await reader?.stop();
   await index?.stop();
   await admin`drop schema if exists ${admin(schema)} cascade`;
   await admin.end();
