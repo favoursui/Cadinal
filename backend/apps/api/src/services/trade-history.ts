@@ -17,7 +17,7 @@ function stableVolume(input: string, amountIn: bigint, output: string, amountOut
 
 export function tradeHistory(url: string, rpc: PublicClient, confirmations: bigint, qwap?: VenueConfig) {
   const db = postgres(url, { max: 3, connect_timeout: 5 });
-  const scope = '19480:v4:' + venue.factory + ':' + (qwap?.executor?.address ?? 'none');
+  const scope = '19480:v5:' + venue.factory + ':' + (qwap?.executor?.address ?? 'none');
   let timer: ReturnType<typeof setTimeout>;
   let closing = false;
   let running: Promise<void> | undefined;
@@ -46,13 +46,13 @@ export function tradeHistory(url: string, rpc: PublicClient, confirmations: bigi
       }
       const pairs = await sql`select address,token0,token1 from cadinal_trade_pairs where scope=${scope}`;
       const timestamps = new Map<bigint, string>();
-      async function record(hash: string, index: number, wallet: string, route: string, blockNumber: bigint, volume: bigint | null, fee?: {token: Address; amount: bigint}) {
+      async function record(hash: string, index: number, wallet: string, route: string, blockNumber: bigint, volume: bigint | null, asset: string, fee?: {token: Address; amount: bigint}) {
         let timestamp = timestamps.get(blockNumber);
         if (!timestamp) {
           timestamp = String((await rpc.getBlock({blockNumber})).timestamp);
           timestamps.set(blockNumber, timestamp);
         }
-        await sql`insert into cadinal_trade_events(scope,hash,event_index,wallet,venue,block_time,stable_volume,fee_token,fee_amount) values (${scope},${hash},${index},${wallet.toLowerCase()},${route},${timestamp},${volume?.toString() ?? null},${fee?.token.toLowerCase() ?? null},${fee?.amount.toString() ?? null}) on conflict do nothing`;
+        await sql`insert into cadinal_trade_events(scope,hash,event_index,wallet,venue,block_time,stable_volume,input_asset,fee_token,fee_amount) values (${scope},${hash},${index},${wallet.toLowerCase()},${route},${timestamp},${volume?.toString() ?? null},${asset.toLowerCase()},${fee?.token.toLowerCase() ?? null},${fee?.amount.toString() ?? null}) on conflict do nothing`;
       }
       if (pairs.length) {
         const logs = await rpc.getLogs({...range,address: pairs.map(p => p.address as Address),event: swapped,args:{sender:venue.router}});
@@ -71,10 +71,11 @@ export function tradeHistory(url: string, rpc: PublicClient, confirmations: bigi
           if (tx.to?.toLowerCase() !== venue.router.toLowerCase()) continue;
           const input = metadata.get(first.address.toLowerCase())!;
           const output = metadata.get(last.address.toLowerCase())!;
-          const volume = stableVolume(first.args.amount0In ? input.token0 : input.token1,
+          const asset = first.args.amount0In ? input.token0 : input.token1;
+          const volume = stableVolume(asset,
             first.args.amount0In + first.args.amount1In, last.args.amount0Out ? output.token0 : output.token1,
             last.args.amount0Out + last.args.amount1Out);
-          await record(tx.hash, -1, tx.from, 'cadinal', tx.blockNumber, volume);
+          await record(tx.hash, -1, tx.from, 'cadinal', tx.blockNumber, volume, asset);
         }
       }
       if (qwap?.executor) {
@@ -83,7 +84,7 @@ export function tradeHistory(url: string, rpc: PublicClient, confirmations: bigi
           if (keccak256(code) !== qwap.executor.codeHash) throw new Error('Executor identity mismatch');
           for (const log of await rpc.getLogs({...range,address:qwap.executor.address,event:executed,args:{router:qwap.router}})) {
             await record(log.transactionHash,log.logIndex,log.args.wallet,'qwap',log.blockNumber,
-              stableVolume(log.args.tokenIn, log.args.grossInput - log.args.feeAmount, log.args.tokenOut, log.args.output), {token: log.args.tokenIn, amount: log.args.feeAmount});
+              stableVolume(log.args.tokenIn, log.args.grossInput - log.args.feeAmount, log.args.tokenOut, log.args.output), log.args.tokenIn, {token: log.args.tokenIn, amount: log.args.feeAmount});
           }
         }
       }
@@ -107,7 +108,7 @@ export function tradeHistory(url: string, rpc: PublicClient, confirmations: bigi
         await sql`alter table cadinal_trade_events add column if not exists block_time bigint`;
         await sql`alter table cadinal_trade_events add column if not exists fee_token text, add column if not exists fee_amount numeric(78,0)`;
         await sql`alter table cadinal_trade_pairs add column if not exists token0 text, add column if not exists token1 text`;
-        await sql`alter table cadinal_trade_events add column if not exists stable_volume numeric(78,0)`;
+        await sql`alter table cadinal_trade_events add column if not exists stable_volume numeric(78,0), add column if not exists input_asset text`;
         await sql`create index if not exists cadinal_trade_time on cadinal_trade_events(scope, block_time)`;
       });
       poll();
@@ -135,10 +136,42 @@ export function tradeHistory(url: string, rpc: PublicClient, confirmations: bigi
         wallet:row.wallet, stableVolumeRaw:row.volume,
       }))};
     },
-    async dailyUsers(days: number) {
+    async tradeCounts(days: number, symbol?: string) {
       if (Date.now() - fresh > 60000) return {status:'indexing'};
       const today = Math.floor(Date.now() / 86400000);
       const first = today - days + 1;
+      const asset = venue.tokens.find(token => token.symbol === symbol);
+      const rows = await db`select greatest(block_time / 86400, ${first - 1}::bigint) as day, count(*)::text as trades
+        from cadinal_trade_events where scope=${scope} and block_time < ${(today+1)*86400}
+        ${asset ? db`and input_asset=${asset.address.toLowerCase()}` : db``} group by 1`;
+      const counts = new Map(rows.map(row => [Number(row.day), Number(row.trades)]));
+      let cumulative = counts.get(first - 1) ?? 0;
+      return {status:'ready', buckets:Array.from({length:days}, (_,index) => {
+        const day = first + index;
+        const count = counts.get(day) ?? 0;
+        cumulative += count;
+        return {start:day*86400, count, cumulative};
+      })};
+    },
+    async dailyUsers(days: number, growth = false) {
+      if (Date.now() - fresh > 60000) return {status:'indexing'};
+      const today = Math.floor(Date.now() / 86400000);
+      const first = today - days + 1;
+      if (growth) {
+        // Group earlier first trades into one opening balance for this window.
+        const rows = await db`select greatest(first_day, ${first - 1}::bigint) as day, count(*)::text as users
+          from (select min(block_time) / 86400 as first_day from cadinal_trade_events
+            where scope=${scope} and block_time < ${(today + 1) * 86400} group by wallet) first_swaps
+          group by 1`;
+        const counts = new Map(rows.map(row => [Number(row.day), Number(row.users)]));
+        let cumulative = counts.get(first - 1) ?? 0;
+        return {status:'ready', buckets:Array.from({length:days}, (_, index) => {
+          const day = first + index;
+          const count = counts.get(day) ?? 0;
+          cumulative += count;
+          return {start:day * 86400, count, cumulative};
+        })};
+      }
       const rows = await db`select block_time / 86400 as day, count(distinct wallet)::text as users
         from cadinal_trade_events where scope=${scope} and block_time >= ${first * 86400}
         and block_time < ${(today + 1) * 86400} group by 1`;

@@ -48,7 +48,7 @@ export interface AppOptions {
   removalExecution?: ExecutionReader;
   additionExecution?: ExecutionReader;
   tracker?: TransactionTracker;
-  trades?: { topUsers(page: number): Promise<unknown>; dailyUsers(days: number): Promise<unknown>; fees(days: number): Promise<unknown>; transactions(range: string): Promise<unknown>; snapshot(): Promise<unknown> };
+  trades?: { tradeCounts(days: number, symbol?: string): Promise<unknown>; topUsers(page: number): Promise<unknown>; dailyUsers(days: number, growth?: boolean): Promise<unknown>; fees(days: number): Promise<unknown>; transactions(range: string): Promise<unknown>; snapshot(): Promise<unknown> };
   analyticsUsers?: { snapshot(): Promise<AnalyticsUsersSnapshot> };
   now?: () => number;
 }
@@ -128,17 +128,26 @@ export async function buildApp(options: AppOptions = {}) {
   app.get('/', async () => ({ message: 'you probably shouldnt be here.', status: 'OK' }));
   app.get('/health/live', { config: { rateLimit: false } }, async () => ({ status: 'ok', chainId: CHAIN_ID }));
   app.get('/v1/capabilities', async () => capabilities);
+  app.get<{ Querystring: { range?: string; asset?: string } }>('/v1/analytics/trade-counts', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request, reply) => {
+    const days = new Map([['D',1],['W',7],['M',30],['Y',365]]).get(request.query.range ?? 'M');
+    const asset = request.query.asset;
+    if (!days || (asset !== undefined && !['USDC','USDT','WQMS','WETH','WBTC'].includes(asset))) return reply.code(400).send({error:'INVALID_TRADE_FILTER'});
+    if (!options.trades) return reply.code(503).send({error:'ANALYTICS_NOT_CONFIGURED'});
+    return options.trades.tradeCounts(days, asset);
+  });
   app.get<{ Querystring: { page?: string } }>('/v1/analytics/top-users', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request, reply) => {
     const page = request.query.page ?? '1';
     if (typeof page !== 'string' || !/^[1-9][0-9]{0,7}$/.test(page)) return reply.code(400).send({error:'INVALID_PAGE'});
     if (!options.trades) return reply.code(503).send({error:'ANALYTICS_NOT_CONFIGURED'});
     return options.trades.topUsers(Number(page));
   });
-  app.get<{ Querystring: { range?: string } }>('/v1/analytics/daily-users', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request, reply) => {
+  app.get<{ Querystring: { range?: string; series?: string } }>('/v1/analytics/daily-users', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request, reply) => {
     const days = new Map([['D',1], ['W',7], ['M',30], ['Y',365]]).get(request.query.range ?? 'M');
     if (!days) return reply.code(400).send({error:'INVALID_RANGE'});
     if (!options.trades) return reply.code(503).send({error:'ANALYTICS_NOT_CONFIGURED'});
-    return options.trades.dailyUsers(days);
+    const series = request.query.series ?? 'active';
+    if (series !== 'active' && series !== 'growth') return reply.code(400).send({error:'INVALID_SERIES'});
+    return options.trades.dailyUsers(days, series === 'growth');
   });
   app.get<{ Querystring: { range?: string } }>('/v1/analytics/fees', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request, reply) => {
     const periods = new Map([['24h', 1], ['7d', 7], ['30d', 30]]);
