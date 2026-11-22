@@ -69,7 +69,7 @@ export function tradeHistory(url: string, rpc: PublicClient, confirmations: bigi
       on conflict(scope) do update set height=excluded.height,hash=excluded.hash,includes_users=true`;
   }
   async function tick() {
-    await db.begin(async sql => {
+    return db.begin(async sql => {
       const [lock] = await sql`select pg_try_advisory_xact_lock(19480, 176) as acquired`;
       if (!lock?.acquired) return;
       await sql`delete from cadinal_prepared_quotes where recorded_at < now() - interval '30 days'`;
@@ -164,11 +164,15 @@ export function tradeHistory(url: string, rpc: PublicClient, confirmations: bigi
       await sql`insert into cadinal_trade_cursor(scope,height,hash,checked_at)
         values (${scope},${String(toBlock)},${anchor.hash},case when ${toBlock === head} then clock_timestamp() end)
         on conflict(scope) do update set height=excluded.height, hash=excluded.hash, checked_at=excluded.checked_at`;
+      return toBlock < head;
     });
   }
   function poll() {
-    running = tick().catch(() => {console.warn('Trade analytics indexing delayed');}).finally(() => {
-      if (!closing) timer = setTimeout(poll, 5000);
+    running = tick().catch((error: unknown) => {
+      console.warn('Trade analytics indexing delayed', error instanceof Error ? error.name : 'UnknownError');
+      return false;
+    }).then(behind => {
+      if (!closing) timer = setTimeout(poll, behind ? 100 : 5000);
     });
   }
   return {
@@ -219,7 +223,11 @@ export function tradeHistory(url: string, rpc: PublicClient, confirmations: bigi
           join cadinal_withdrawal_cursor w using(scope) where t.scope=${scope}
           and w.includes_users and w.height=t.height and w.hash=t.hash
           and t.checked_at > now()-interval '60 seconds'`;
-        if (!cursor) return {...base,status:'indexing',totalUsers:null,indexedThrough:{},observedAt:new Date().toISOString()};
+        if (!cursor) {
+          const [checkpoint] = await sql`select height from cadinal_trade_cursor where scope=${scope}`;
+          return {...base,status:'indexing',totalUsers:null,indexedThrough:{},
+            lastScannedBlock:checkpoint ? String(checkpoint.height) : null,observedAt:new Date().toISOString()};
+        }
         const [row] = await sql`select count(*)::text as users from (
           select wallet from cadinal_trade_events where scope=${scope}
           union select wallet from cadinal_lp_wallets where scope=${scope}
