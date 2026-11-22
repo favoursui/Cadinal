@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import postgres from 'postgres';
-import { keccak256 } from 'viem';
+import { encodeFunctionData, keccak256 } from 'viem';
 import { QWAP_VENUE } from '../apps/api/src/adapters/venue.ts';
 import { buildApp } from '../apps/api/src/app.ts';
+import { swapAbi } from '../apps/api/src/services/prepare-swap.ts';
 import { tradeHistory } from '../apps/api/src/services/trade-history.ts';
 import { CADINAL_VENUE } from '../apps/api/src/adapters/cadinal-registry.ts';
 
@@ -174,6 +175,26 @@ try {
   const pricedHistory = await index.transactions('24H');
   assert.equal(pricedHistory.buckets.reduce((sum,b) => sum+BigInt(b.usdVolumeRaw),0n),50000000000n);
   assert.equal((await index.topUsers(1)).users[0].usdVolumeRaw,'50000000000');
+  await index.stop();
+  const directData = encodeFunctionData({abi:swapAbi,functionName:'swapExactETHForTokens',
+    args:[1n,[token1,token0],wallet,timestamp+120n]});
+  const directHash = '0x'+'91'.repeat(32);
+  const unrelatedHash = '0x'+'92'.repeat(32);
+  const directRpc = {...rpc, getCode:async () => '0x',
+    getTransaction:async ({hash}) => ({hash,blockNumber,to:QWAP_VENUE.router,
+      from:hash === directHash ? wallet : lpWallet,input:directData,value:10n**18n}),
+    getLogs:async ({event,args}) => event.name === 'Swap' && args.sender === QWAP_VENUE.router ?
+      [directHash,unrelatedHash].flatMap(transactionHash => [2,1].map(logIndex => ({
+        transactionHash,logIndex,args:{amount0Out:logIndex === 2 ? 2500000n : 100n,amount1Out:0n},
+      }))) : [],
+  };
+  index = tradeHistory(url.href,directRpc,12n,QWAP_VENUE);
+  await reader.recordPreparation({from:wallet,to:QWAP_VENUE.router,data:directData,value:String(10n**18n)},'2600000','356479');
+  await index.start();
+  const direct = await waitForSnapshot(v => v.status === 'ready');
+  assert.equal(direct.swaps,'1','multi-hop direct swap counts once and unrelated QWAP wallet is excluded');
+  assert.equal(direct.usdVolume,'2.5');
+  assert.deepEqual((await index.users()).venues,['cadinal','qwap']);
   console.log('PostgreSQL trade history checks passed');
 } finally {
   await app?.close();

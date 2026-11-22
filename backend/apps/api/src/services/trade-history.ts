@@ -1,7 +1,8 @@
+import { swapAbi } from './prepare-swap.js';
 import { swapValuation } from './swap-valuation.js';
 import postgres from 'postgres';
 import type { Hex } from 'viem';
-import { formatUnits, keccak256, parseAbiItem, type Address, type PublicClient } from 'viem';
+import { decodeFunctionData, formatUnits, keccak256, parseAbiItem, type Address, type PublicClient } from 'viem';
 import { CADINAL_VENUE as venue } from '../adapters/cadinal-registry.js';
 import type { VenueConfig } from '../adapters/venue.js';
 
@@ -22,7 +23,8 @@ function stableVolume(input: string, amountIn: bigint, output: string, amountOut
 export function tradeHistory(url: string, rpc: PublicClient, confirmations: bigint, qwap?: VenueConfig) {
   const db = postgres(url, { max: 3, connect_timeout: 5 });
   const quoteScope = '19480:v5:' + venue.factory + ':' + (qwap?.executor?.address ?? 'none');
-  const scope = quoteScope.replace(':v5:', ':v6:');
+  const directQwap = qwap && !qwap.executor ? qwap : undefined;
+  const scope = quoteScope.replace(':v5:', directQwap ? ':v7-direct:' : ':v6:');
   let timer: ReturnType<typeof setTimeout>;
   let closing = false;
   let running: Promise<void> | undefined;
@@ -145,6 +147,45 @@ export function tradeHistory(url: string, rpc: PublicClient, confirmations: bigi
           await matchOutput(tx.hash, -1, tx, last.args.amount0Out + last.args.amount1Out);
         }
       }
+      if (directQwap) {
+        // Direct router events are shared with every QWAP client. Only attribute exact
+        // Cadinal preparations. Skip historical ranges before the first preparation.
+        const router = directQwap.router;
+        const [candidate] = await sql`select 1 from cadinal_prepared_quotes
+          where scope=${quoteScope} and target=${router.toLowerCase()} and quote_block < ${String(toBlock)} limit 1`;
+        if (candidate) {
+          const firstBlock = fromBlock === toBlock ? anchor : await rpc.getBlock({blockNumber:fromBlock});
+          // Prepared transactions expire within 30 minutes of simulation.
+          const preparations = await sql`select wallet, calldata_hash, native_value, quote_block from cadinal_prepared_quotes
+            where scope=${quoteScope} and target=${router.toLowerCase()} and quote_block < ${String(toBlock)}
+            and recorded_at >= to_timestamp(${String(firstBlock.timestamp)}) - interval '1 hour'`;
+          if (preparations.length) {
+            const fingerprints = new Map(preparations.map(p => [
+              [p.wallet,p.calldata_hash,p.native_value].join(':'), BigInt(p.quote_block),
+            ]));
+            const logs = await rpc.getLogs({...range,event:swapped,args:{sender:router}});
+            const lastHop = new Map<Hex,typeof logs[number]>();
+            for (const log of logs) {
+              const previous = lastHop.get(log.transactionHash);
+              if (!previous || previous.logIndex < log.logIndex) lastHop.set(log.transactionHash,log);
+            }
+            for (const [hash,log] of lastHop) {
+              const tx = await rpc.getTransaction({hash});
+              if (tx.to?.toLowerCase() !== router.toLowerCase()) continue;
+              const key = [tx.from.toLowerCase(),keccak256(tx.input),tx.value].join(':');
+              const preparedAt = fingerprints.get(key);
+              if (preparedAt === undefined || tx.blockNumber <= preparedAt) continue;
+              const call = decodeFunctionData({abi:swapAbi,data:tx.input});
+              const native = call.functionName === 'swapExactETHForTokens';
+              const path = native ? call.args[1] : call.args[2];
+              const amountIn = native ? tx.value : call.args[0];
+              const amountOut = log.args.amount0Out + log.args.amount1Out;
+              await record(hash,-1,tx.from,'qwap',tx.blockNumber,path[0]!,amountIn,path[path.length-1]!,amountOut);
+              await matchOutput(hash,-1,tx,amountOut);
+            }
+          }
+        }
+      }
       if (qwap?.executor) {
         const code = await rpc.getCode({address:qwap.executor.address,blockNumber:toBlock});
         if (code && code !== '0x') {
@@ -216,7 +257,7 @@ export function tradeHistory(url: string, rpc: PublicClient, confirmations: bigi
           quote_block=greatest(cadinal_prepared_quotes.quote_block,excluded.quote_block)`;
     },
     async users() {
-      const venues = qwap?.executor ? ['cadinal','qwap'] : ['cadinal'];
+      const venues = qwap ? ['cadinal','qwap'] : ['cadinal'];
       const base = {chainId:19480, metric:'unique_successful_swap_or_lp_wallets', venues};
       return db.begin('isolation level repeatable read read only', async sql => {
         const [cursor] = await sql`select t.height,t.checked_at from cadinal_trade_cursor t
