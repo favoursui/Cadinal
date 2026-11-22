@@ -1,3 +1,4 @@
+import { swapValuation } from './swap-valuation.js';
 import postgres from 'postgres';
 import type { Hex } from 'viem';
 import { formatUnits, keccak256, parseAbiItem, type Address, type PublicClient } from 'viem';
@@ -20,7 +21,8 @@ function stableVolume(input: string, amountIn: bigint, output: string, amountOut
 
 export function tradeHistory(url: string, rpc: PublicClient, confirmations: bigint, qwap?: VenueConfig) {
   const db = postgres(url, { max: 3, connect_timeout: 5 });
-  const scope = '19480:v5:' + venue.factory + ':' + (qwap?.executor?.address ?? 'none');
+  const quoteScope = '19480:v5:' + venue.factory + ':' + (qwap?.executor?.address ?? 'none');
+  const scope = quoteScope.replace(':v5:', ':v6:');
   let timer: ReturnType<typeof setTimeout>;
   let closing = false;
   let running: Promise<void> | undefined;
@@ -100,19 +102,22 @@ export function tradeHistory(url: string, rpc: PublicClient, confirmations: bigi
       }
       const pairs = await sql`select address,token0,token1 from cadinal_trade_pairs where scope=${scope}`;
       const timestamps = new Map<bigint, string>();
-      async function record(hash: string, index: number, wallet: string, route: string, blockNumber: bigint, volume: bigint | null, asset: string, fee?: {token: Address; amount: bigint}) {
+      const estimate = swapValuation(rpc);
+      async function record(hash: string, index: number, wallet: string, route: string, blockNumber: bigint, asset: string, amountIn: bigint, output: string, amountOut: bigint, fee?: {token: Address; amount: bigint}) {
+        const volume = stableVolume(asset, amountIn, output, amountOut);
+        const usd = await estimate(asset,amountIn,output,amountOut,blockNumber);
         let timestamp = timestamps.get(blockNumber);
         if (!timestamp) {
           timestamp = String((await rpc.getBlock({blockNumber})).timestamp);
           timestamps.set(blockNumber, timestamp);
         }
-        await sql`insert into cadinal_trade_events(scope,hash,event_index,wallet,venue,block_time,stable_volume,input_asset,fee_token,fee_amount) values (${scope},${hash},${index},${wallet.toLowerCase()},${route},${timestamp},${volume?.toString() ?? null},${asset.toLowerCase()},${fee?.token.toLowerCase() ?? null},${fee?.amount.toString() ?? null}) on conflict do nothing`;
+        await sql`insert into cadinal_trade_events(scope,hash,event_index,wallet,venue,block_time,stable_volume,usd_volume,input_amount,output_asset,output_amount,input_asset,fee_token,fee_amount) values (${scope},${hash},${index},${wallet.toLowerCase()},${route},${timestamp},${volume?.toString() ?? null},${usd?.toString() ?? null},${String(amountIn)},${output.toLowerCase()},${String(amountOut)},${asset.toLowerCase()},${fee?.token.toLowerCase() ?? null},${fee?.amount.toString() ?? null}) on conflict do nothing`;
       }
       async function matchOutput(hash: string, index: number, tx: {from:Address; to:Address | null; input:Hex; value:bigint; blockNumber:bigint}, output: bigint) {
         if (!tx.to) return;
         await sql`update cadinal_trade_events e set expected_out=q.expected_output, actual_out=${String(output)}
           from cadinal_prepared_quotes q where e.scope=${scope} and e.hash=${hash} and e.event_index=${index}
-          and q.scope=e.scope and q.wallet=e.wallet and q.wallet=${tx.from.toLowerCase()}
+          and q.scope=${quoteScope} and q.wallet=e.wallet and q.wallet=${tx.from.toLowerCase()}
           and q.target=${tx.to.toLowerCase()} and q.native_value=${String(tx.value)}
           and q.calldata_hash=${keccak256(tx.input)} and q.quote_block < ${String(tx.blockNumber)}
           and q.expected_output > 0`;
@@ -135,10 +140,8 @@ export function tradeHistory(url: string, rpc: PublicClient, confirmations: bigi
           const input = metadata.get(first.address.toLowerCase())!;
           const output = metadata.get(last.address.toLowerCase())!;
           const asset = first.args.amount0In ? input.token0 : input.token1;
-          const volume = stableVolume(asset,
-            first.args.amount0In + first.args.amount1In, last.args.amount0Out ? output.token0 : output.token1,
-            last.args.amount0Out + last.args.amount1Out);
-          await record(tx.hash, -1, tx.from, 'cadinal', tx.blockNumber, volume, asset);
+          await record(tx.hash,-1,tx.from,'cadinal',tx.blockNumber,asset,first.args.amount0In + first.args.amount1In,
+            last.args.amount0Out ? output.token0 : output.token1,last.args.amount0Out + last.args.amount1Out);
           await matchOutput(tx.hash, -1, tx, last.args.amount0Out + last.args.amount1Out);
         }
       }
@@ -148,7 +151,7 @@ export function tradeHistory(url: string, rpc: PublicClient, confirmations: bigi
           if (keccak256(code) !== qwap.executor.codeHash) throw new Error('Executor identity mismatch');
           for (const log of await rpc.getLogs({...range,address:qwap.executor.address,event:executed,args:{router:qwap.router}})) {
             await record(log.transactionHash,log.logIndex,log.args.wallet,'qwap',log.blockNumber,
-              stableVolume(log.args.tokenIn, log.args.grossInput - log.args.feeAmount, log.args.tokenOut, log.args.output), log.args.tokenIn, {token: log.args.tokenIn, amount: log.args.feeAmount});
+              log.args.tokenIn, log.args.grossInput - log.args.feeAmount, log.args.tokenOut, log.args.output, {token: log.args.tokenIn, amount: log.args.feeAmount});
             const tx = await rpc.getTransaction({hash:log.transactionHash});
             if (tx.to?.toLowerCase() === qwap.executor.address.toLowerCase()) {
               await matchOutput(log.transactionHash, log.logIndex, tx, log.args.output);
@@ -180,6 +183,9 @@ export function tradeHistory(url: string, rpc: PublicClient, confirmations: bigi
         await sql`alter table cadinal_trade_events add column if not exists fee_token text, add column if not exists fee_amount numeric(78,0)`;
         await sql`alter table cadinal_trade_pairs add column if not exists token0 text, add column if not exists token1 text`;
         await sql`alter table cadinal_trade_events add column if not exists stable_volume numeric(78,0), add column if not exists input_asset text`;
+        await sql`alter table cadinal_trade_events add column if not exists usd_volume numeric,
+          add column if not exists input_amount numeric(78,0), add column if not exists output_asset text,
+          add column if not exists output_amount numeric(78,0)`;
         await sql`alter table cadinal_trade_events add column if not exists expected_out numeric(78,0), add column if not exists actual_out numeric(78,0)`;
         await sql`create table if not exists cadinal_withdrawal_cursor(scope text primary key,height bigint not null,hash text not null)`;
         await sql`alter table cadinal_withdrawal_cursor add column if not exists includes_users boolean not null default false`;
@@ -199,7 +205,7 @@ export function tradeHistory(url: string, rpc: PublicClient, confirmations: bigi
     },
     async recordPreparation(tx: {from:string; to:string; data:Hex; value:string}, output:string, block:string) {
       await db`insert into cadinal_prepared_quotes(scope,wallet,target,calldata_hash,native_value,expected_output,quote_block)
-        values (${scope},${tx.from.toLowerCase()},${tx.to.toLowerCase()},${keccak256(tx.data)},${tx.value},${output},${block})
+        values (${quoteScope},${tx.from.toLowerCase()},${tx.to.toLowerCase()},${keccak256(tx.data)},${tx.value},${output},${block})
         on conflict(scope,wallet,target,calldata_hash,native_value) do update set
           expected_output=case when cadinal_prepared_quotes.expected_output=excluded.expected_output
             then excluded.expected_output else null end,
@@ -264,12 +270,12 @@ export function tradeHistory(url: string, rpc: PublicClient, confirmations: bigi
     },
     async topUsers(page: number) {
       return readConfirmed(async sql => {
-        const rows = await sql`select wallet, sum(stable_volume)::text as volume
-          from cadinal_trade_events where scope=${scope} and stable_volume > 0
-          group by wallet order by sum(stable_volume) desc, wallet asc
+        const rows = await sql`select wallet, sum(usd_volume)::text as volume, sum(stable_volume)::text as stable
+          from cadinal_trade_events where scope=${scope} and usd_volume > 0
+          group by wallet order by sum(usd_volume) desc, wallet asc
           limit 11 offset ${(page - 1) * 10}`;
         return {status:'ready', hasNext:rows.length > 10, users:rows.slice(0,10).map(row => ({
-          wallet:row.wallet, stableVolumeRaw:row.volume,
+          wallet:row.wallet, usdVolumeRaw:row.volume,stableVolumeRaw:row.stable ?? "0",
         }))};
       });
     },
@@ -333,12 +339,12 @@ export function tradeHistory(url: string, rpc: PublicClient, confirmations: bigi
         }
         const width = Math.max(1, Math.ceil((end - start) / 24));
         const rows = await sql`select (block_time - ${start}::bigint) / ${width}::bigint as bucket, count(distinct hash)::text as count,
-          coalesce(sum(stable_volume), 0)::text as volume_raw
+          coalesce(sum(usd_volume),0)::text as usd, count(usd_volume) as priced,count(*) as swaps, coalesce(sum(stable_volume), 0)::text as volume_raw
           from cadinal_trade_events where scope=${scope} and block_time >= ${start} and block_time < ${end} group by 1`;
         const byBucket = new Map(rows.map(row => [Number(row.bucket), row]));
         const buckets = Array.from({length: Math.ceil((end-start)/width)}, (_,i) => {
           const row = byBucket.get(i);
-          return {start:start+i*width, count:Number(row?.count ?? 0), stableVolumeRaw:String(row?.volume_raw ?? 0)};
+          return {start:start+i*width, count:Number(row?.count ?? 0), priced:Number(row?.priced ?? 0),swaps:Number(row?.swaps ?? 0),usdVolumeRaw:String(row?.usd ?? 0),stableVolumeRaw:String(row?.volume_raw ?? 0)};
         });
         return {status:'ready', buckets};
       });
@@ -346,10 +352,14 @@ export function tradeHistory(url: string, rpc: PublicClient, confirmations: bigi
     async snapshot() {
       return readConfirmed(async sql => {
         const [row] = await sql`select count(*)::text as swaps,count(distinct wallet)::text as traders,
+          coalesce(sum(usd_volume),0)::text as usd,count(usd_volume)::text as priced,
+          coalesce(sum(usd_volume) filter(where block_time >= extract(epoch from now())-86400),0)::text as usd_daily,
+          count(usd_volume) filter(where block_time >= extract(epoch from now())-86400)::text as priced_daily,
+          count(*) filter(where block_time >= extract(epoch from now())-86400)::text as swaps_daily,
           coalesce(sum(stable_volume),0)::text as volume,
           coalesce(sum(stable_volume) filter (where block_time >= extract(epoch from now()) - 86400),0)::text as daily
           from cadinal_trade_events where scope=${scope}`;
-        return {status:'ready',swaps:row!.swaps,traders:row!.traders, stableVolume:formatUnits(BigInt(row!.volume),6), stableVolume24h:formatUnits(BigInt(row!.daily),6)};
+        return {status:'ready',swaps:row!.swaps,traders:row!.traders, usdVolume:formatUnits(BigInt(row!.usd),6),usdVolume24h:formatUnits(BigInt(row!.usd_daily),6),priced:row!.priced,priced24h:row!.priced_daily,swaps24h:row!.swaps_daily, stableVolume:formatUnits(BigInt(row!.volume),6), stableVolume24h:formatUnits(BigInt(row!.daily),6)};
       });
     },
     async stop() {closing = true; clearTimeout(timer); await running; await db.end();}

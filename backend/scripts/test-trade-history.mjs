@@ -63,7 +63,7 @@ try {
   index = tradeHistory(url.href, rpc, 12n);
   await index.start();
   const snapshot = await waitForSnapshot(value => value.status === "ready");
-  assert.deepEqual(snapshot, {status:'ready', swaps:'2', traders:'1', stableVolume:'2', stableVolume24h:'2'});
+  assert.deepEqual(snapshot, {status:'ready', swaps:'2', traders:'1', usdVolume:'2', usdVolume24h:'2', priced:'2',priced24h:'2',swaps24h:'2',stableVolume:'2', stableVolume24h:'2'});
   reader = tradeHistory(url.href, rpc, 12n);
   assert.deepEqual(await reader.snapshot(), snapshot, 'a separate API client should see committed readiness');
   app = await buildApp({trades:reader});
@@ -88,7 +88,7 @@ try {
   assert.ok((await index.dailyUsers(7,false,'WQMS')).buckets.every(b => b.count === 0));
   assert.equal((await index.dailyUsers(7,true)).buckets.at(-1).cumulative,1);
   assert.equal((await index.tradeCounts(7,'USDC')).buckets.at(-1).cumulative,2);
-  assert.deepEqual((await index.topUsers(1)).users,[{wallet,stableVolumeRaw:'2000000'}]);
+  assert.deepEqual((await index.topUsers(1)).users,[{wallet,usdVolumeRaw:'2000000',stableVolumeRaw:'2000000'}]);
   const history = await index.transactions('24H');
   assert.equal(history.buckets.reduce((sum,b) => sum + b.count,0),2);
   assert.deepEqual(await index.fees(1),{status:'disabled'});
@@ -104,8 +104,8 @@ try {
   swaps = [3];
   await index.recordPreparation({...prepared, from:sender}, '2', '356479');
   const recovered = await waitForSnapshot(value => value.status === 'ready' && value.swaps === '1');
-  assert.deepEqual(recovered, {status:'ready', swaps:'1', traders:'1', stableVolume:'1', stableVolume24h:'1'});
-  assert.deepEqual((await index.topUsers(1)).users,[{wallet:sender,stableVolumeRaw:'1000000'}]);
+  assert.deepEqual(recovered, {status:'ready', swaps:'1', traders:'1', usdVolume:'1', usdVolume24h:'1', priced:'1',priced24h:'1',swaps24h:'1',stableVolume:'1', stableVolume24h:'1'});
+  assert.deepEqual((await index.topUsers(1)).users,[{wallet:sender,usdVolumeRaw:'1000000',stableVolumeRaw:'1000000'}]);
   assert.deepEqual(await index.withdrawals(),{status:"ready",totals:[]});
   assert.equal((await index.users()).totalUsers,"1", "reorg removes orphaned LP wallets");
   const measured = await index.slippage(7);
@@ -144,7 +144,7 @@ try {
   index = tradeHistory(url.href, executorRpc, 12n, qwap);
   await index.start();
   assert.deepEqual(await waitForSnapshot(value => value.status === 'ready'),
-    {status:'ready', swaps:'2', traders:'1', stableVolume:'2.498', stableVolume24h:'2.498'});
+    {status:'ready', swaps:'2', traders:'1', usdVolume:'2.498', usdVolume24h:'2.498', priced:'2',priced24h:'2',swaps24h:'2',stableVolume:'2.498', stableVolume24h:'2.498'});
   assert.equal((await index.users()).totalUsers,"1", "only attributed QWAP swaps count");
   const routed = await index.transactions('24H');
   assert.equal(routed.buckets.reduce((sum,b) => sum + b.count,0),1, 'two executor swaps share one transaction');
@@ -153,6 +153,27 @@ try {
     assert.equal(fees.status,'ready');
     assert.deepEqual(Object.fromEntries(fees.totals.map(t => [t.symbol,t.amount])), {USDC:'0.002',WQMS:'0.001'});
   }
+  // Replace stablecoin-only fixtures with a WBTC/WQMS swap and an unpriced trade.
+  const bitcoin = CADINAL_VENUE.tokens.find(t => t.symbol === 'WBTC').address;
+  const btcPool = '0x'+'88'.repeat(20);
+  const unknown = '0x'+'99'.repeat(20);
+  events.splice(0,events.length,
+    {...swap,args:{...swap.args,tokenIn:bitcoin,tokenOut:token1,grossInput:100000002n,feeAmount:2n}},
+    {...swap,logIndex:2,args:{...swap.args,tokenIn:unknown,tokenOut:token1}});
+  executorRpc.getCode = async ({address}) => address === executor || address === CADINAL_VENUE.factory ? code : '0x';
+  executorRpc.readContract = async ({functionName,args,blockNumber:height}) => {
+    assert.equal(height,blockNumber-1n);
+    if (functionName === 'getPair') return args[0] === bitcoin.toLowerCase() && args[1] === token0.toLowerCase() ? btcPool : '0x'+'00'.repeat(20);
+    assert.equal(functionName,'getReserves');
+    return [100000000n,50000000000n,0];
+  };
+  blockHash = '0x'+'de'.repeat(32);
+  const valued = await waitForSnapshot(v => v.status === 'ready' && v.priced === '1');
+  assert.equal(valued.usdVolume,'50000');
+  assert.equal(valued.swaps,'2');
+  const pricedHistory = await index.transactions('24H');
+  assert.equal(pricedHistory.buckets.reduce((sum,b) => sum+BigInt(b.usdVolumeRaw),0n),50000000000n);
+  assert.equal((await index.topUsers(1)).users[0].usdVolumeRaw,'50000000000');
   console.log('PostgreSQL trade history checks passed');
 } finally {
   await app?.close();
