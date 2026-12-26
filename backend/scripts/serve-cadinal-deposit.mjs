@@ -4,7 +4,7 @@ import {randomUUID} from 'node:crypto';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {createConfiguredClient} from '../dist/apps/api/src/config/network.js';
 import {depositConfig,previewDeposit,prepareDeposit,verifyDeposit} from './lib/cadinal-deposit.mjs';
-export function createDepositServer(client,c,storage=fileURLToPath(new URL('../contracts/artifacts/deposit-tickets/',import.meta.url))){
+export function createDepositServer(client,c,storage=fileURLToPath(new URL('../contracts/artifacts/deposit-tickets/testnet2/',import.meta.url))){
  mkdirSync(storage,{recursive:true});const origin='http://127.0.0.1:18746';let active=0;
  const files=new Map([['/','index.html','text/html'],['/app.js','app.js','text/javascript'],['/style.css','style.css','text/css']].map(([url,name,type])=>[url,{type,data:readFileSync(new URL('./cadinal-deposit-ui/'+name,import.meta.url))}]));
  const server=createServer(async(req,res)=>{const send=(status,data,type='application/json')=>{res.writeHead(status,{'Content-Type':type+'; charset=utf-8'});res.end(type==='application/json'?JSON.stringify(data):data);};

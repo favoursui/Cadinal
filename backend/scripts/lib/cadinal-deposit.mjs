@@ -13,7 +13,7 @@ export const abi=parseAbi([
 export function depositConfig(){
  const pair=JSON.parse(readFileSync(new URL('../../contracts/artifacts/cadinal-amm/CadinalPair.json',import.meta.url)));
  check(keccak256(pair.bytecode)==='0x9d7938a3aed9a1642df3b442c382c35b761823ae9a6a85362f94540c7e040ecf','Rebuild the pinned Cadinal pair artifact');
- return {chainId:19480,wallet:'0x3838043759e7036AfcAd3bA45Ad8b543dE6BbE51',factory:'0xeb79d4CDC34E2f18ab5B9652D2e876F8E47595fF',router:'0xb6530355d0F8c18D41B29443bC0defF3bE7E65f2',factoryHash:'0x5fad43fd93b2fa69bcfbaade36a9efad3aa62d24cdf038b1288f34542a3a449f',routerHash:'0x8b94e21281d5bece77c6d8849a08535553fd598871747dfcfdb8fa1e1304d046',authority:'0xc62CB5254AD70faE291ad5Fc796065E8cFe69aAa',wrapped:QWAP.tokens[0].address,tokens:QWAP.tokens,pairInitHash:keccak256(pair.bytecode),pairHash:keccak256(pair.runtimeBytecode)};
+ return {chainId:19480,wallet:'0x3838043759e7036AfcAd3bA45Ad8b543dE6BbE51',factory:'0x0EBd9c9523fBD5F4DaCC7c46EC56E7e4A215792a',router:'0x7f627910EcD3e89aAb79519C90Cb6CAa96e327c1',factoryHash:'0x5fad43fd93b2fa69bcfbaade36a9efad3aa62d24cdf038b1288f34542a3a449f',routerHash:'0x147eb2d0ac7320e60dcc5cf06be48dd9f6343502b05e76c6cac47d5bf8b19277',authority:'0xc62CB5254AD70faE291ad5Fc796065E8cFe69aAa',wrapped:QWAP.tokens[0].address,tokens:QWAP.tokens,pairInitHash:keccak256(pair.bytecode),pairHash:keccak256(pair.runtimeBytecode)};
 }
 export function selection(c,input){
  check(input&&Object.keys(input).sort().join(',')==='amountA,amountB,tokenA,tokenB','Invalid selection');
