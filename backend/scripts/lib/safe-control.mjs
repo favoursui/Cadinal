@@ -76,7 +76,17 @@ export async function verifyControlExecution(client,input,artifacts,evidence,has
  const plan=reconstructSafePlan(input,artifacts);controlDeploymentHashes(plan,evidence);ensure(/^0x[0-9a-fA-F]{64}$/.test(hash),'Invalid control transaction hash');
  ensure(await client.getChainId()===19480,'Wrong network');let tx,receipt;
  try{[tx,receipt]=await Promise.all([client.getTransaction({hash}),client.getTransactionReceipt({hash})]);}
- catch(error){if(error instanceof TransactionNotFoundError||error instanceof TransactionReceiptNotFoundError)return {state:'pending'};throw error;}
+ catch(error){
+  if(!(error instanceof TransactionNotFoundError||error instanceof TransactionReceiptNotFoundError))throw error;
+  if(error instanceof TransactionReceiptNotFoundError){
+   const queued=await client.getTransaction({hash});
+   if(queued.blockNumber===null&&same(queued.from,plan.deployer)&&same(queued.to,plan.predictedAddresses.safe)&&queued.value===0n){
+    const [latest,pending]=await Promise.all(['latest','pending'].map(blockTag=>client.getTransactionCount({address:plan.deployer,blockTag})));
+    if(latest===pending&&queued.nonce>pending)return {state:'nonce-gap',nextNonce:pending,queuedNonce:queued.nonce};
+   }
+  }
+  return {state:'pending'};
+ }
  ensure(same(tx.hash,hash)&&same(receipt.transactionHash,hash)&&same(tx.from,plan.deployer)&&same(receipt.from,plan.deployer)&&same(tx.to,plan.predictedAddresses.safe)&&same(receipt.to,plan.predictedAddresses.safe)&&tx.value===0n&&(tx.chainId===undefined||tx.chainId===19480),'Wrong control transaction');
  ensure(tx.blockNumber===receipt.blockNumber&&same(tx.blockHash,receipt.blockHash),'Inclusion mismatch');
  const canonical=await client.getBlock({blockNumber:receipt.blockNumber});ensure(same(canonical.hash,receipt.blockHash),'Control transaction reorged');
