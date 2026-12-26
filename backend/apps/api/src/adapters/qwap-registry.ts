@@ -5,9 +5,9 @@ import { readNetworkConfig } from '../config/network.js';
 export const QWAP = {
   get rpcUrl() { return readNetworkConfig().rpcUrl; },
   get explorerUrl() { return readNetworkConfig().explorerUrl; },
-  router: '0x93AFF45f28e5DF1b55f5AEFEfB807De843b12619',
-  factory: '0x93AFD9aC50822F82c7C4f2Ec8Ec2463b086Fb878',
-  routerHash: '0x73072957ed723c68ced357f23c146995405d722c80f8c0410e8cd333a263e083',
+  router: '0x59Ca63b6C1e0B42377edB27d93AA9c1a211f1cb1',
+  factory: '0x2654735749D263ae355565a448d75c7D4184646b',
+  routerHash: '0xf59ebf52e2f2f6dfa03b702a6a1c18f2da5f189aabdab535508bcd185ab7cccf',
   factoryHash: '0x224c23047e89f999c9f99c70c9646c999756adae084f95f8f9767bdf7f1e1f5d',
   tokens: [
     {
