@@ -99,3 +99,25 @@ test('Redis: cross-instance preparation, expiry, shared rate limits, history and
   assert.equal((await limitB.inject('/v1/tokens')).statusCode, 429);
   assert.equal((await historyB.get(hash))?.blockNumber, 45n);
 });
+
+test('quotes and prepared swaps expose the issuing clock and processing time to the browser', async t => {
+  const origin = 'https://app.example.com';
+  const app = await buildApp({
+    corsOrigin: origin, now: () => time,
+    quotes: { quote: async () => { await delay(12); return quote; }, ready: () => true }, execution: execution(),
+  });
+  t.after(() => app.close());
+  const headers = { origin };
+  const issued = await app.inject({ method: 'POST', url: '/v1/quotes', headers, payload: request });
+  assert.equal(issued.statusCode, 200);
+  const prepared = await app.inject({ method: 'POST', url: '/v1/transactions/prepare', headers,
+    payload: { quoteId: issued.json().quotes[0].quoteId, wallet } });
+  assert.ok(Number(issued.headers['x-cadinal-processing-ms']) >= 5);
+  for (const reply of [issued, prepared]) {
+    assert.equal(reply.statusCode, 200);
+    assert.equal(Number(reply.headers['x-cadinal-time-ms']), time);
+    assert.match(String(reply.headers['x-cadinal-processing-ms']), /^\d+$/);
+    const exposed = String(reply.headers['access-control-expose-headers']).toLowerCase().split(/,\s*/);
+    assert.ok(exposed.includes('x-cadinal-time-ms') && exposed.includes('x-cadinal-processing-ms'));
+  }
+});

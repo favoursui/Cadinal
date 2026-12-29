@@ -111,19 +111,28 @@ export async function buildApp(options: AppOptions = {}) {
     requestTimeout: 10000, connectionTimeout: 45000,
     ajv: { customOptions: { removeAdditional: false, coerceTypes: false, useDefaults: false } },
   });
+  const started = new WeakMap<FastifyRequest, number>();
+  app.addHook('onRequest', async request => { started.set(request, performance.now()); });
+  const elapsedMs = (request: FastifyRequest) => Math.max(0, performance.now() - (started.get(request) ?? performance.now()));
   if (options.metrics) {
-    const started = new WeakMap<FastifyRequest, number>();
-    app.addHook('onRequest', async request => { started.set(request, performance.now()); });
     app.addHook('onResponse', async (request, reply) => {
       const route = request.routeOptions.url ?? 'unmatched';
       if (route === '/metrics' || route.startsWith('/health/')) return;
-      options.metrics!.http(request.method, route, reply.statusCode, (performance.now() - (started.get(request) ?? performance.now())) / 1000);
+      options.metrics!.http(request.method, route, reply.statusCode, elapsedMs(request) / 1000);
     });
   }
   await app.register(helmet);
   await app.register(rateLimit, { max: options.rateLimitMax ?? 60, timeWindow: '1 minute', ...(options.redis ? { redis: options.redis, nameSpace: `${options.redisPrefix ?? 'cadinal:qms-testnet:v1:'}rate:` } : {}), skipOnError: false });
-  await app.register(cors, { origin: corsOrigin ?? false, methods: ['GET', 'POST'], allowedHeaders: ['Content-Type'], credentials: false, strictPreflight: true });
-  app.addHook('onSend', async (_request, reply) => { reply.header('Cache-Control', 'no-store'); });
+  await app.register(cors, { origin: corsOrigin ?? false, methods: ['GET', 'POST'], allowedHeaders: ['Content-Type'], exposedHeaders: ['X-Cadinal-Time-Ms', 'X-Cadinal-Processing-Ms'], credentials: false, strictPreflight: true });
+  app.addHook('onSend', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    const route = request.routeOptions.url;
+    if (request.method === 'POST' && (route === '/v1/quotes' || route?.endsWith('/prepare'))) {
+      // Use the same clock as the quote issuer. A proxy may supply its own Date header.
+      reply.header('X-Cadinal-Time-Ms', (options.now ?? Date.now)());
+      reply.header('X-Cadinal-Processing-Ms', Math.floor(elapsedMs(request)));
+    }
+  });
   app.setErrorHandler((error, request, reply) => {
     const err = error as { statusCode?: number };
     const status = err.statusCode && err.statusCode >= 400 && err.statusCode < 500 ? err.statusCode : 500;
