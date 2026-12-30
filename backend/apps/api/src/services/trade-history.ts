@@ -1,14 +1,16 @@
+import { analyticsRangeEnd } from './analytics-range.js';
 import { swapAbi } from './prepare-swap.js';
 import { swapValuation } from './swap-valuation.js';
 import postgres from 'postgres';
 import type { Hex } from 'viem';
 import { decodeFunctionData, formatUnits, keccak256, parseAbiItem, type Address, type PublicClient } from 'viem';
-import { CADINAL_VENUE as venue } from '../adapters/cadinal-registry.js';
+import { CADINAL_FACTORY_BLOCK, CADINAL_VENUE as venue } from '../adapters/cadinal-registry.js';
 import type { VenueConfig } from '../adapters/venue.js';
 
 const created = parseAbiItem('event PairCreated(address indexed token0,address indexed token1,address pair,uint256 count)');
 const mint = parseAbiItem('event Mint(address indexed sender,uint256 amount0,uint256 amount1)');
 const burn = parseAbiItem('event Burn(address indexed sender,uint256 amount0,uint256 amount1,address indexed to)');
+const transferred = parseAbiItem('event Transfer(address indexed from,address indexed to,uint256 value)');
 const swapped = parseAbiItem('event Swap(address indexed sender,uint256 amount0In,uint256 amount1In,uint256 amount0Out,uint256 amount1Out,address indexed to)');
 const executed = parseAbiItem('event SwapExecuted(address indexed wallet,address indexed router,address indexed tokenIn,address tokenOut,uint256 grossInput,uint256 feeAmount,uint256 output)');
 
@@ -24,7 +26,9 @@ export function tradeHistory(url: string, rpc: PublicClient, confirmations: bigi
   const db = postgres(url, { max: 3, connect_timeout: 5 });
   const quoteScope = '19480:v5:' + venue.factory + ':' + (qwap?.executor?.address ?? 'none');
   const directQwap = qwap && !qwap.executor ? qwap : undefined;
-  const scope = quoteScope.replace(':v5:', directQwap ? ':v7-direct:' : ':v6:');
+  // Rebuild only derived state when the scan boundary changes. Keep the original
+  // preparation scope so previously captured QWAP calls can still be attributed.
+  const scope = [quoteScope, 'history', CADINAL_FACTORY_BLOCK, directQwap?.router ?? 'no-direct'].join(':');
   let timer: ReturnType<typeof setTimeout>;
   let closing = false;
   let running: Promise<void> | undefined;
@@ -44,9 +48,9 @@ export function tradeHistory(url: string, rpc: PublicClient, confirmations: bigi
       await sql`delete from cadinal_withdrawal_cursor where scope=${scope}`;
       return;
     }
-    const fromBlock = cursor ? BigInt(cursor.height) + 1n : 356480n;
+    const fromBlock = cursor ? BigInt(cursor.height) + 1n : CADINAL_FACTORY_BLOCK;
     if (fromBlock > tradeHeight) return;
-    const toBlock = fromBlock + 999n < tradeHeight ? fromBlock + 999n : tradeHeight;
+    const toBlock = analyticsRangeEnd(fromBlock, tradeHeight);
     const anchor = await rpc.getBlock({blockNumber:toBlock});
     const pairs = await sql`select address from cadinal_trade_pairs where scope=${scope}`;
     if (pairs.length) {
@@ -77,7 +81,7 @@ export function tradeHistory(url: string, rpc: PublicClient, confirmations: bigi
       await sql`delete from cadinal_prepared_quotes where recorded_at < now() - interval '30 days'`;
       const head = await rpc.getBlockNumber() - confirmations;
       const [checkpoint] = await sql`select height, hash from cadinal_trade_cursor where scope=${scope}`;
-      if (head < 356480n || (checkpoint && BigInt(checkpoint.height) > head)) {
+      if (head < CADINAL_FACTORY_BLOCK || (checkpoint && BigInt(checkpoint.height) > head)) {
         await sql`update cadinal_trade_cursor set checked_at=null where scope=${scope}`;
         return;
       }
@@ -90,13 +94,13 @@ export function tradeHistory(url: string, rpc: PublicClient, confirmations: bigi
         await sql`delete from cadinal_trade_events where scope=${scope}`;
         return;
       }
-      const fromBlock = checkpoint ? BigInt(checkpoint.height) + 1n : 356480n;
+      const fromBlock = checkpoint ? BigInt(checkpoint.height) + 1n : CADINAL_FACTORY_BLOCK;
       if (fromBlock > head) {
         await indexLiquidity(sql,head);
         await sql`update cadinal_trade_cursor set checked_at=clock_timestamp() where scope=${scope}`;
         return;
       }
-      const toBlock = head < fromBlock + 999n ? head : fromBlock + 999n;
+      const toBlock = analyticsRangeEnd(fromBlock, head);
       const anchor = await rpc.getBlock({blockNumber: toBlock});
       const range = {fromBlock, toBlock, strict: true} as const;
       for (const log of await rpc.getLogs({...range, address: venue.factory, event: created})) {
@@ -169,7 +173,22 @@ export function tradeHistory(url: string, rpc: PublicClient, confirmations: bigi
               const previous = lastHop.get(log.transactionHash);
               if (!previous || previous.logIndex < log.logIndex) lastHop.set(log.transactionHash,log);
             }
+            // Token outputs go straight to the prepared wallet. For native QMS outputs
+            // the router unwraps WQMS, so identify candidates by the input transfer.
+            // These filters only reduce RPC reads. The full fingerprint below is mandatory.
+            const wallets = new Set(preparations.map(p => String(p.wallet).toLowerCase()));
+            const tokenSenders = [...new Set(preparations.filter(p => BigInt(p.native_value) === 0n)
+              .map(p => p.wallet as Address))];
+            const tokenInputs = new Set<Hex>();
+            if ([...lastHop.values()].some(log => log.args.to.toLowerCase() === router.toLowerCase())) {
+              for (let i = 0; i < tokenSenders.length; i += 50) {
+                const transfers = await rpc.getLogs({...range, event:transferred,
+                  address:directQwap.tokens.map(token => token.address), args:{from:tokenSenders.slice(i,i+50)}});
+                for (const transfer of transfers) tokenInputs.add(transfer.transactionHash);
+              }
+            }
             for (const [hash,log] of lastHop) {
+              if (!wallets.has(log.args.to.toLowerCase()) && !tokenInputs.has(hash)) continue;
               const tx = await rpc.getTransaction({hash});
               if (tx.to?.toLowerCase() !== router.toLowerCase()) continue;
               const key = [tx.from.toLowerCase(),keccak256(tx.input),tx.value].join(':');

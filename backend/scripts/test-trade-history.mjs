@@ -8,14 +8,16 @@ import { QWAP_VENUE } from '../apps/api/src/adapters/venue.ts';
 import { buildApp } from '../apps/api/src/app.ts';
 import { swapAbi } from '../apps/api/src/services/prepare-swap.ts';
 import { tradeHistory } from '../apps/api/src/services/trade-history.ts';
-import { CADINAL_VENUE } from '../apps/api/src/adapters/cadinal-registry.ts';
+import { CADINAL_FACTORY_BLOCK, CADINAL_VENUE } from '../apps/api/src/adapters/cadinal-registry.ts';
 
 const url = new URL(process.env.TEST_DATABASE_URL);
 const admin = postgres(url.href, {max:1});
 const schema = 'analytics_test_' + randomUUID().replaceAll('-', '');
 const pair = '0x' + '11'.repeat(20);
 const wallet = '0x' + '22'.repeat(20);
-const blockNumber = 356480n;
+assert.equal(CADINAL_FACTORY_BLOCK, 78942n);
+const blockNumber = CADINAL_FACTORY_BLOCK;
+const previousBlock = String(blockNumber - 1n);
 const timestamp = BigInt(Math.floor(Date.now()/1000));
 const token0 = CADINAL_VENUE.tokens.find(t => t.symbol === 'USDC').address;
 const token1 = CADINAL_VENUE.tokens.find(t => t.symbol === 'WQMS').address;
@@ -28,7 +30,9 @@ const rpc = {
   getBlockNumber: async () => blockNumber + 12n,
   getBlock: async () => ({hash:blockHash, timestamp}),
   getTransaction: async ({hash}) => ({hash, input:"0x1234", value:0n, blockNumber, from:hash.endsWith("aa") ? lpWallet : sender, to:CADINAL_VENUE.router}),
-  getLogs: async ({event}) => {
+  getLogs: async ({event,fromBlock,toBlock}) => {
+    assert.equal(fromBlock,blockNumber);
+    assert.equal(toBlock,blockNumber);
     logRequests++;
     if (event.name === 'Mint') return swaps.length === 2 ? ['aa','bb'].map(id => ({transactionHash:'0x'+id.repeat(32)})) : [];
     if (event.name === 'Burn') return swaps.length === 2 ? [{address:pair, transactionHash:'0x'+'aa'.repeat(32), logIndex:7,
@@ -74,11 +78,11 @@ try {
   assert.deepEqual(users.indexedThrough,{cadinal:String(blockNumber)});
   assert.deepEqual(users.venues,['cadinal']);
   const prepared = {from:wallet, to:CADINAL_VENUE.router, data:'0x1234', value:'0'};
-  await index.recordPreparation(prepared, '100', '356479');
-  await index.recordPreparation(prepared, '100', '356479');
+  await index.recordPreparation(prepared, '100', previousBlock);
+  await index.recordPreparation(prepared, '100', previousBlock);
   const captured = () => admin`select expected_output from ${admin(schema)}.cadinal_prepared_quotes`;
   assert.deepEqual(Array.from(await captured()), [{expected_output:'100'}]);
-  await index.recordPreparation(prepared, '99', '356480');
+  await index.recordPreparation(prepared, '99', String(blockNumber));
   assert.deepEqual(Array.from(await captured()), [{expected_output:null}], 'conflicting quotes cannot establish execution slippage');
   const withdrawn = await index.withdrawals();
   assert.equal(withdrawn.status,'ready');
@@ -103,7 +107,7 @@ try {
   blockHash = '0x' + 'cd'.repeat(32);
   sender = '0x' + '33'.repeat(20);
   swaps = [3];
-  await index.recordPreparation({...prepared, from:sender}, '2', '356479');
+  await index.recordPreparation({...prepared, from:sender}, '2', previousBlock);
   const recovered = await waitForSnapshot(value => value.status === 'ready' && value.swaps === '1');
   assert.deepEqual(recovered, {status:'ready', swaps:'1', traders:'1', usdVolume:'1', usdVolume24h:'1', priced:'1',priced24h:'1',swaps24h:'1',stableVolume:'1', stableVolume24h:'1'});
   assert.deepEqual((await index.topUsers(1)).users,[{wallet:sender,usdVolumeRaw:'1000000',stableVolumeRaw:'1000000'}]);
@@ -180,21 +184,63 @@ try {
     args:[1n,[token1,token0],wallet,timestamp+120n]});
   const directHash = '0x'+'91'.repeat(32);
   const unrelatedHash = '0x'+'92'.repeat(32);
+  const nativeHash = '0x'+'93'.repeat(32);
+  const unrelatedNative = '0x'+'94'.repeat(32);
+  const nativeData = encodeFunctionData({abi:swapAbi,functionName:'swapExactTokensForETH',
+    args:[1000000n,1n,[token0,token1],wallet,timestamp+120n]});
+  const inspected = new Set();
   const directRpc = {...rpc, getCode:async () => '0x',
-    getTransaction:async ({hash}) => ({hash,blockNumber,to:QWAP_VENUE.router,
-      from:hash === directHash ? wallet : lpWallet,input:directData,value:10n**18n}),
-    getLogs:async ({event,args}) => event.name === 'Swap' && args.sender === QWAP_VENUE.router ?
-      [directHash,unrelatedHash].flatMap(transactionHash => [2,1].map(logIndex => ({
-        transactionHash,logIndex,args:{amount0Out:logIndex === 2 ? 2500000n : 100n,amount1Out:0n},
-      }))) : [],
+    getTransaction:async ({hash}) => {
+      inspected.add(hash);
+      return {hash,blockNumber,to:QWAP_VENUE.router,from:hash === unrelatedHash ? lpWallet : wallet,
+        input:hash === nativeHash ? nativeData : directData,value:hash === nativeHash ? 0n : 10n**18n};
+    },
+    getLogs:async ({event,args}) => {
+      if (event.name === 'Transfer') {
+        assert.deepEqual(args.from,[wallet]);
+        return [{transactionHash:nativeHash}];
+      }
+      if (event.name !== 'Swap' || args.sender !== QWAP_VENUE.router) return [];
+      return [directHash,unrelatedHash,nativeHash,unrelatedNative].flatMap(transactionHash => [2,1].map(logIndex => ({
+        transactionHash,logIndex,args:{amount0Out:logIndex === 2 ? 2500000n : 100n,amount1Out:0n,
+          to:[nativeHash,unrelatedNative].includes(transactionHash) ? QWAP_VENUE.router : wallet},
+      })));
+    },
   };
   index = tradeHistory(url.href,directRpc,12n,QWAP_VENUE);
-  await reader.recordPreparation({from:wallet,to:QWAP_VENUE.router,data:directData,value:String(10n**18n)},'2600000','356479');
+  await reader.recordPreparation({from:wallet,to:QWAP_VENUE.router,data:directData,value:String(10n**18n)},'2600000',previousBlock);
+  await reader.recordPreparation({from:wallet,to:QWAP_VENUE.router,data:nativeData,value:'0'},'2500000',previousBlock);
   await index.start();
   const direct = await waitForSnapshot(v => v.status === 'ready');
-  assert.equal(direct.swaps,'1','multi-hop direct swap counts once and unrelated QWAP wallet is excluded');
-  assert.equal(direct.usdVolume,'2.5');
+  assert.equal(direct.swaps,'2','both directions count once and unrelated QWAP trades are excluded');
+  assert.deepEqual(inspected,new Set([directHash,unrelatedHash,nativeHash]));
+  assert.equal(direct.usdVolume,'3.5');
   assert.deepEqual((await index.users()).venues,['cadinal','qwap']);
+  await index.stop();
+
+  // An old checkpoint above the reset chain must not suppress a new backfill.
+  await admin`insert into ${admin(schema)}.cadinal_trade_cursor(scope,height,hash)
+    values (${'19480:v7-direct:' + CADINAL_VENUE.factory + ':none'}, 356480, ${blockHash})`;
+  const ranges = new Map();
+  const historyRpc = {...rpc,
+    getBlockNumber: async () => blockNumber + 205n + 12n,
+    getLogs: async ({event,fromBlock,toBlock,args}) => {
+      const name = args?.sender === QWAP_VENUE.router ? 'QwapSwap' : event.name;
+      const windows = ranges.get(name) ?? [];
+      windows.push([fromBlock,toBlock]);
+      ranges.set(name, windows);
+      return event.name === 'PairCreated' && fromBlock === blockNumber ? [{args:{pair,token0,token1}}] : [];
+    },
+  };
+  // Force a canonical rescan under the corrected scope.
+  blockHash = '0x' + 'ef'.repeat(32);
+  index = tradeHistory(url.href, historyRpc, 12n, QWAP_VENUE);
+  await index.start();
+  await waitForSnapshot(v => v.status === 'ready' && v.swaps === '0');
+  for (const event of ['PairCreated','Swap','QwapSwap','Mint','Burn']) {
+    assert.deepEqual(ranges.get(event), [[78942n,79041n],[79042n,79141n],[79142n,79147n]], event);
+  }
+  assert.equal((await index.users()).indexedThrough.cadinal, '79147');
   console.log('PostgreSQL trade history checks passed');
 } finally {
   await app?.close();

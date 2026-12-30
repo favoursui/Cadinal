@@ -1,6 +1,9 @@
 import { QWAP } from './qwap-registry.js';
 import type { VenueConfig } from './venue.js';
 
+// First block with the pinned factory runtime on the reset QMS testnet.
+export const CADINAL_FACTORY_BLOCK = 78_942n;
+
 // QMS testnet block 223436. Both runtimes matched the Cadinal AMM testnet2 deployment plan.
 // Runtime identities are pinned; callers cannot override contract addresses.
 export const CADINAL_VENUE: VenueConfig = {

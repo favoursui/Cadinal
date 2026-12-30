@@ -1,6 +1,8 @@
+import { analyticsRangeEnd } from './analytics-range.js';
 import { decodeFunctionData, getAddress, keccak256, parseAbi, parseAbiItem, zeroAddress } from 'viem';
 import type { Address, Hex, PublicClient } from 'viem';
 import type { Redis } from 'ioredis';
+import { CADINAL_FACTORY_BLOCK } from '../adapters/cadinal-registry.js';
 import type { VenueConfig } from '../adapters/venue.js';
 
 const factoryAbi = parseAbi(['function getPair(address,address) view returns (address)']);
@@ -19,8 +21,7 @@ const pairAbi = parseAbi([
   'function WETH() view returns (address)',
   'function WQMS() view returns (address)',
 ]);
-const START_BLOCK: Record<string, bigint> = { qwap: 0n, cadinal: 356480n };
-const RANGE = 2_000n;
+const START_BLOCK: Record<string, bigint> = { qwap: 0n, cadinal: CADINAL_FACTORY_BLOCK };
 const CHUNKS_PER_TICK = 3;
 const REFRESH_MS = 5_000;
 const PAIR_CACHE_MS = 60_000;
@@ -102,7 +103,7 @@ export class UniqueUserIndexer {
       venues.some(venue => START_BLOCK[venue.id] === undefined)) throw new Error('INVALID_ANALYTICS_VENUES');
     // v1 mixed all enabled venues and omitted native-output swaps. Rebuild from logs.
     const scope = venues.map(venue => venue.id).sort().join('+');
-    const base = prefix + 'analytics:users:v2:' + scope;
+    const base = prefix + 'analytics:users:v2:' + CADINAL_FACTORY_BLOCK + ':' + scope;
     this.stateKey = base + ':state';
     this.usersKey = base + ':wallets';
     this.lockKey = base + ':lock';
@@ -299,7 +300,7 @@ export class UniqueUserIndexer {
     const cursor = BigInt(item.cursor);
     const fromBlock = cursor < start ? start : cursor + 1n;
     if (fromBlock > safeHead) return;
-    const toBlock = fromBlock + RANGE - 1n > safeHead ? safeHead : fromBlock + RANGE - 1n;
+    const toBlock = analyticsRangeEnd(fromBlock, safeHead);
     const excluded = new Set(this.excluded);
     for (const pair of pairs) excluded.add(pair.toLowerCase());
     let users: Address[] = [];
