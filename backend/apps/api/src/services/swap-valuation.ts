@@ -40,8 +40,12 @@ export function swapValuation(rpc: PublicClient) {
     rates.set(key,best);
     return best;
   }
-  return async (input:string, amountIn:bigint, output:string, amountOut:bigint, swapBlock:bigint) => {
-    for (const [token,amount] of [[input,amountIn],[output,amountOut]] as const) {
+  return async (input:string, amountIn:bigint, output:string, amountOut:bigint, swapBlock:bigint,
+    bridge?: {token:string; amount:bigint}) => {
+    const legs: [string,bigint][] = [[input,amountIn],[output,amountOut]];
+    // A two-hop trade can have shallow endpoint pools but a liquid WQMS leg.
+    if (bridge && bridge.amount > 0n) legs.push([bridge.token,bridge.amount]);
+    for (const [token,amount] of legs) {
       const price = await rate(token.toLowerCase(), swapBlock-1n);
       if (price) return amount * price.usd / price.units;
     }

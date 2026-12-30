@@ -7,6 +7,7 @@ import { encodeFunctionData, keccak256 } from 'viem';
 import { QWAP_VENUE } from '../apps/api/src/adapters/venue.ts';
 import { buildApp } from '../apps/api/src/app.ts';
 import { swapAbi } from '../apps/api/src/services/prepare-swap.ts';
+import { swapValuation } from '../apps/api/src/services/swap-valuation.ts';
 import { tradeHistory } from '../apps/api/src/services/trade-history.ts';
 import { CADINAL_FACTORY_BLOCK, CADINAL_VENUE } from '../apps/api/src/adapters/cadinal-registry.ts';
 
@@ -34,11 +35,12 @@ const rpc = {
     assert.equal(fromBlock,blockNumber);
     assert.equal(toBlock,blockNumber);
     logRequests++;
-    if (event.name === 'Mint') return swaps.length === 2 ? ['aa','bb'].map(id => ({transactionHash:'0x'+id.repeat(32)})) : [];
-    if (event.name === 'Burn') return swaps.length === 2 ? [{address:pair, transactionHash:'0x'+'aa'.repeat(32), logIndex:7,
+    if (event.name === 'Mint') return swaps.length === 2 ? ['aa','bb'].map(id => ({address:pair,blockNumber,logIndex:5,
+      transactionHash:'0x'+id.repeat(32),args:{amount0:3000000n,amount1:2n*10n**18n}})) : [];
+    if (event.name === 'Burn') return swaps.length === 2 ? [{address:pair, blockNumber, transactionHash:'0x'+'aa'.repeat(32), logIndex:7,
       args:{amount0:1234567n,amount1:10n**18n}}] : [];
     return event.name === 'PairCreated' ? [{args:{pair,token0,token1}}] :
-    swaps.map(n => ({address:pair, transactionHash:'0x' + String(n).repeat(64), logIndex:n,
+    swaps.map(n => ({address:pair, blockNumber, transactionHash:'0x' + String(n).repeat(64), logIndex:n,
       args:{amount0In:1000000n, amount1In:0n, amount0Out:0n, amount1Out:1n}}));
   },
 };
@@ -91,11 +93,24 @@ try {
   const active = await index.dailyUsers(7,false,'USDC');
   assert.equal(active.buckets.reduce((sum,b) => sum + b.count,0),1);
   assert.ok((await index.dailyUsers(7,false,'WQMS')).buckets.every(b => b.count === 0));
-  assert.equal((await index.dailyUsers(7,true)).buckets.at(-1).cumulative,1);
+  assert.equal((await index.dailyUsers(7,true)).buckets.at(-1).cumulative,2);
+  assert.equal((await index.dailyUsers(7)).buckets.at(-1).count,2);
+  const get = async path => {
+    const response = await app.inject({method:'GET',url:'/v1/analytics/'+path});
+    assert.equal(response.statusCode,200);
+    return response.json();
+  };
+  assert.equal((await get('daily-users?series=traders')).buckets.at(-1).count,1);
+  assert.equal((await get('daily-users?series=growth')).buckets.at(-1).count,2);
+  assert.deepEqual(Object.fromEntries((await get('deposits')).totals.map(t=>[t.symbol,t.amount])),{USDC:'6',WQMS:'4'});
+  assert.deepEqual((await get('fees?kind=pool&range=24h')).totals,[{symbol:'USDC',amount:'0.006'}]);
   assert.equal((await index.tradeCounts(7,'USDC')).buckets.at(-1).cumulative,2);
   assert.deepEqual((await index.topUsers(1)).users,[{wallet,usdVolumeRaw:'2000000',stableVolumeRaw:'2000000'}]);
   const history = await index.transactions('24H');
-  assert.equal(history.buckets.reduce((sum,b) => sum + b.count,0),2);
+  assert.equal(history.buckets.reduce((sum,b) => sum + b.count,0),4,'deduplicate mint and burn in the same transaction');
+  assert.equal(history.buckets.reduce((sum,b) => sum + b.swaps,0),2);
+  assert.equal(history.buckets.reduce((sum,b) => sum + BigInt(b.usdVolumeRaw),0n),2000000n);
+  assert.equal((await get('transactions?activity=swaps')).buckets.reduce((sum,b)=>sum+b.count,0),2);
   assert.deepEqual(await index.fees(1),{status:'disabled'});
   const requestsBeforeRestart = logRequests;
   await index.stop();
@@ -113,18 +128,25 @@ try {
   assert.deepEqual((await index.topUsers(1)).users,[{wallet:sender,usdVolumeRaw:'1000000',stableVolumeRaw:'1000000'}]);
   assert.deepEqual(await index.withdrawals(),{status:"ready",totals:[]});
   assert.equal((await index.users()).totalUsers,"1", "reorg removes orphaned LP wallets");
+  assert.deepEqual(await index.deposits(),{status:'ready',totals:[]});
   const measured = await index.slippage(7);
+  assert.equal(measured.firstDay,Math.floor(Date.now()/86400000)-6);
   assert.deepEqual(measured.points,[{day:Number(timestamp/86400n), samples:1, percent:50}]);
   assert.deepEqual(await reader.snapshot(), recovered);
   await index.stop();
   index = undefined;
-  await admin`update ${admin(schema)}.cadinal_trade_cursor set checked_at=now() - interval '61 seconds'`;
-  assert.deepEqual(await reader.snapshot(), {status:'indexing'});
+  await admin`update ${admin(schema)}.cadinal_trade_cursor set catching_up=true`;
+  assert.equal((await reader.snapshot()).status,'delayed','keep confirmed counts visible after falling behind');
+  await admin`update ${admin(schema)}.cadinal_trade_cursor set catching_up=false,checked_at=now() - interval '61 seconds'`;
+  const delayed = await reader.snapshot();
+  assert.equal(delayed.status,'delayed');
+  assert.equal(delayed.swaps,'1');
+  assert.ok(delayed.checkedAt);
 
   const stale = await usersResponse();
-  assert.equal(stale.status,'indexing');
-  assert.equal(stale.totalUsers,null);
-  assert.deepEqual(stale.indexedThrough,{});
+  assert.equal(stale.status,'delayed');
+  assert.equal(stale.totalUsers,'1');
+  assert.deepEqual(stale.indexedThrough,{cadinal:String(blockNumber)});
   const executor = '0x' + '44'.repeat(20);
   const code = '0x6000';
   const qwap = {...QWAP_VENUE, executor:{address:executor, codeHash:keccak256(code), treasury:sender, feeBps:10}};
@@ -172,7 +194,16 @@ try {
     assert.equal(functionName,'getReserves');
     return [100000000n,50000000000n,0];
   };
+  const getPrices = executorRpc.readContract;
+  let failPrices = true;
+  executorRpc.readContract = async args => {
+    if (failPrices) throw new Error('Temporary historical RPC outage');
+    return getPrices(args);
+  };
   blockHash = '0x'+'de'.repeat(32);
+  const pendingPrices = await waitForSnapshot(v => v.status === 'ready' && v.priced === '0');
+  assert.equal(pendingPrices.swaps,'2','a reserve outage must not block confirmed counts');
+  failPrices = false;
   const valued = await waitForSnapshot(v => v.status === 'ready' && v.priced === '1');
   assert.equal(valued.usdVolume,'50000');
   assert.equal(valued.swaps,'2');
@@ -180,6 +211,9 @@ try {
   assert.equal(pricedHistory.buckets.reduce((sum,b) => sum+BigInt(b.usdVolumeRaw),0n),50000000000n);
   assert.equal((await index.topUsers(1)).users[0].usdVolumeRaw,'50000000000');
   await index.stop();
+  const viaBridge = await swapValuation(executorRpc)(unknown,1n,token1,2n,blockNumber,
+    {token:bitcoin,amount:100000000n});
+  assert.equal(viaBridge,50000000000n,'use the verified intermediate leg if neither endpoint has a price');
   const directData = encodeFunctionData({abi:swapAbi,functionName:'swapExactETHForTokens',
     args:[1n,[token1,token0],wallet,timestamp+120n]});
   const directHash = '0x'+'91'.repeat(32);
@@ -188,12 +222,13 @@ try {
   const unrelatedNative = '0x'+'94'.repeat(32);
   const nativeData = encodeFunctionData({abi:swapAbi,functionName:'swapExactTokensForETH',
     args:[1000000n,1n,[token0,token1],wallet,timestamp+120n]});
+  const unmatched = '0x'+'95'.repeat(32);
   const inspected = new Set();
   const directRpc = {...rpc, getCode:async () => '0x',
     getTransaction:async ({hash}) => {
       inspected.add(hash);
       return {hash,blockNumber,to:QWAP_VENUE.router,from:hash === unrelatedHash ? lpWallet : wallet,
-        input:hash === nativeHash ? nativeData : directData,value:hash === nativeHash ? 0n : 10n**18n};
+        input:hash === unmatched ? '0x12345678' : hash === nativeHash ? nativeData : directData,value:hash === nativeHash ? 0n : 10n**18n};
     },
     getLogs:async ({event,args}) => {
       if (event.name === 'Transfer') {
@@ -201,7 +236,7 @@ try {
         return [{transactionHash:nativeHash}];
       }
       if (event.name !== 'Swap' || args.sender !== QWAP_VENUE.router) return [];
-      return [directHash,unrelatedHash,nativeHash,unrelatedNative].flatMap(transactionHash => [2,1].map(logIndex => ({
+      return [directHash,unrelatedHash,nativeHash,unrelatedNative,unmatched].flatMap(transactionHash => [2,1].map(logIndex => ({
         transactionHash,logIndex,args:{amount0Out:logIndex === 2 ? 2500000n : 100n,amount1Out:0n,
           to:[nativeHash,unrelatedNative].includes(transactionHash) ? QWAP_VENUE.router : wallet},
       })));
@@ -213,10 +248,26 @@ try {
   await index.start();
   const direct = await waitForSnapshot(v => v.status === 'ready');
   assert.equal(direct.swaps,'2','both directions count once and unrelated QWAP trades are excluded');
-  assert.deepEqual(inspected,new Set([directHash,unrelatedHash,nativeHash]));
+  assert.deepEqual(inspected,new Set([directHash,unrelatedHash,nativeHash,unmatched]));
   assert.equal(direct.usdVolume,'3.5');
   assert.deepEqual((await index.users()).venues,['cadinal','qwap']);
   await index.stop();
+
+  // Simulate an upgrade from a deployment with only the swap checkpoint.
+  await admin`delete from ${admin(schema)}.cadinal_pool_cursor where scope like ${'%' + QWAP_VENUE.router}`;
+  {
+    index = tradeHistory(url.href,directRpc,12n,QWAP_VENUE);
+    assert.equal((await index.users()).status,'indexing');
+    const during = await index.transactions('24H');
+    assert.equal(during.liquidityPending,true);
+    assert.equal(during.buckets.reduce((sum,b)=>sum+b.swaps,0),2);
+    await index.start();
+    for (let i=0;i<50 && (await index.users()).status !== 'ready';i++) await delay(100);
+    const users = await index.users();
+    assert.equal((await index.snapshot()).swaps,'2');
+    await index.stop();
+    assert.equal(users.status,'ready');
+  }
 
   // An old checkpoint above the reset chain must not suppress a new backfill.
   await admin`insert into ${admin(schema)}.cadinal_trade_cursor(scope,height,hash)

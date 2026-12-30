@@ -7,6 +7,7 @@ import { QuoteStore } from '../src/services/quote-store.js';
 import type { StoredQuote } from '../src/services/quote-store.js';
 import { SwapPreparer, swapAbi, PREPARE_TIMEOUT_MS } from '../src/services/prepare-swap.js';
 import type { ExecutionReader, UnsignedSwap } from '../src/services/prepare-swap.js';
+import { tradeHistory } from '../src/services/trade-history.js';
 import { buildApp } from '../src/app.js';
 
 const time = 1_800_000_000_000;
@@ -211,4 +212,25 @@ test('HTTP rejects out-of-range swap deadlines', async t => {
     const response=await app.inject({method:'POST',url:'/v1/transactions/prepare',payload:{quoteId:'11111111-1111-4111-8111-111111111111',wallet,deadlineSeconds:seconds}});
     assert.equal(response.statusCode,400);
   }
+});
+
+test('direct QWAP preparation retries a failed capture and never releases an untracked transaction', async t => {
+  const { store, id } = setup();
+  const trades = tradeHistory('postgres://localhost/unused', {} as Parameters<typeof tradeHistory>[1], 12n);
+  t.after(() => trades.stop());
+  let attempts = 0;
+  trades.recordPreparation = async tx => {
+    attempts++;
+    assert.equal(tx.to, QWAP.router);
+    if (attempts !== 2) throw new Error('Capture failed');
+  };
+  const app = await buildApp({ trades, now: () => time, quoteStore: store, execution: execution(),
+    quotes: { ready: () => true, quote: async () => structuredClone(quote) } });
+  t.after(() => app.close());
+  const request = { method:'POST' as const, url:'/v1/transactions/prepare', payload:{ quoteId:id, wallet } };
+  assert.equal((await app.inject(request)).json().status, 'prepared');
+  assert.equal(attempts,2);
+  const failed = await app.inject(request);
+  assert.equal(failed.statusCode,503);
+  assert.deepEqual(failed.json(), {error:'PREPARATION_UNAVAILABLE'});
 });

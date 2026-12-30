@@ -5,7 +5,6 @@ import type { NativeReader, NativeRequest } from './services/prepare-native.js';
 import { authorizedMetrics, readMetricsToken } from './services/metrics.js';
 import { createExplorerLinks } from './config/explorer-links.js';
 import type { Metrics } from './services/metrics.js';
-import type { Hex } from 'viem';
 import type { FastifyRequest } from 'fastify';
 import { AdditionPreparer } from './services/prepare-addition.js';
 import type { AdditionRequest } from './services/prepare-addition.js';
@@ -27,6 +26,7 @@ import type { QuoteRepository } from './services/quote-store.js';
 import type { Redis } from 'ioredis';
 import { SwapPreparer } from './services/prepare-swap.js';
 import type { ExecutionReader } from './services/prepare-swap.js';
+import type { tradeHistory } from './services/trade-history.js';
 import type { TransactionTracker } from './services/transaction-status.js';
 type DateQuery = {range?:string; from?:string; to?:string};
 function customDates({range,from,to}: DateQuery) {
@@ -59,7 +59,7 @@ export interface AppOptions {
   removalExecution?: ExecutionReader;
   additionExecution?: ExecutionReader;
   tracker?: TransactionTracker;
-  trades?: { users(): Promise<unknown>; withdrawals(): Promise<unknown>; slippage(days: number): Promise<unknown>; recordPreparation(tx: {from:string; to:string; data:Hex; value:string}, output:string, block:string): Promise<void>; tradeCounts(days: number, symbol?: string): Promise<unknown>; topUsers(page: number): Promise<unknown>; dailyUsers(days: number, growth?: boolean, symbol?: string): Promise<unknown>; fees(days: number): Promise<unknown>; transactions(range: string, dates?: {start:number; end:number}): Promise<unknown>; snapshot(): Promise<unknown> };
+  trades?: Omit<ReturnType<typeof tradeHistory>, 'start' | 'stop'>;
   now?: () => number;
 }
 
@@ -165,12 +165,16 @@ export async function buildApp(options: AppOptions = {}) {
     if (!days) return reply.code(400).send({error:'INVALID_RANGE'});
     if (!options.trades) return reply.code(503).send({error:'ANALYTICS_NOT_CONFIGURED'});
     const series = request.query.series ?? 'active';
-    if (series !== 'active' && series !== 'growth') return reply.code(400).send({error:'INVALID_SERIES'});
+    if (series !== 'active' && series !== 'growth' && series !== 'traders') return reply.code(400).send({error:'INVALID_SERIES'});
     const asset = request.query.asset;
     if (asset !== undefined && (series === 'growth' || !['WQMS','USDC','USDT','WBTC','WETH'].includes(asset))) {
       return reply.code(400).send({error:'INVALID_ASSET'});
     }
-    return options.trades.dailyUsers(days, series === 'growth', asset);
+    return options.trades.dailyUsers(days, series === 'growth', asset, series === 'traders');
+  });
+  app.get('/v1/analytics/deposits', { config: { rateLimit: { max: 12, timeWindow: '1 minute' } } }, async (_request, reply) => {
+    if (!options.trades) return reply.code(503).send({error:'ANALYTICS_NOT_CONFIGURED'});
+    return options.trades.deposits();
   });
   app.get('/v1/analytics/withdrawals', { config: { rateLimit: { max: 12, timeWindow: '1 minute' } } }, async (_request, reply) => {
     if (!options.trades) return reply.code(503).send({error:'ANALYTICS_NOT_CONFIGURED'});
@@ -182,24 +186,28 @@ export async function buildApp(options: AppOptions = {}) {
     if (!options.trades) return reply.code(503).send({error:'ANALYTICS_NOT_CONFIGURED'});
     return options.trades.slippage(days);
   });
-  app.get<{ Querystring: { range?: string } }>('/v1/analytics/fees', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request, reply) => {
+  app.get<{ Querystring: { range?: string; kind?: string } }>('/v1/analytics/fees', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request, reply) => {
     const periods = new Map([['24h', 1], ['7d', 7], ['30d', 30]]);
     const days = periods.get(request.query.range ?? '24h');
     if (!days) return reply.code(400).send({error:'INVALID_RANGE'});
     if (!options.trades) return reply.code(503).send({error:'ANALYTICS_NOT_CONFIGURED'});
+    if (request.query.kind === 'pool') return options.trades.poolFees(days);
+    if (request.query.kind !== undefined) return reply.code(400).send({error:'INVALID_FEE_KIND'});
     return options.trades.fees(days);
   });
-  app.get<{ Querystring: { range?: string; from?: string; to?: string } }>('/v1/analytics/transactions', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request, reply) => {
+  app.get<{ Querystring: DateQuery & { activity?: string } }>('/v1/analytics/transactions', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request, reply) => {
+    const swapsOnly = request.query.activity === 'swaps';
+    if (!swapsOnly && request.query.activity !== undefined) return reply.code(400).send({error:'INVALID_ACTIVITY'});
     const dates = customDates(request.query);
     if (dates === null) return reply.code(400).send({error:'INVALID_RANGE'});
     if (dates) {
       if (!options.trades) return reply.code(503).send({error:'ANALYTICS_NOT_CONFIGURED'});
-      return options.trades.transactions('CUSTOM', dates);
+      return options.trades.transactions('CUSTOM', dates, swapsOnly);
     }
     const range = request.query.range ?? '24H';
     if (!['24H','7D','30D','90D','1Y','ALL'].includes(range)) return reply.code(400).send({error:'INVALID_RANGE'});
     if (!options.trades) return reply.code(503).send({error:'ANALYTICS_NOT_CONFIGURED'});
-    return options.trades.transactions(range);
+    return options.trades.transactions(range, undefined, swapsOnly);
   });
   app.get('/v1/analytics/trades', { config: { rateLimit: { max: 12, timeWindow: '1 minute' } } }, async (_request, reply) => {
     if (!options.trades) return reply.code(503).send({error: 'ANALYTICS_NOT_CONFIGURED'});
@@ -358,8 +366,18 @@ export async function buildApp(options: AppOptions = {}) {
     try {
       const result = await preparer.prepare(request.body.quoteId, request.body.wallet, request.body.deadlineSeconds);
       if (result.status === 'prepared' && options.trades) {
-        await options.trades.recordPreparation(result.transaction, result.quotedAmountOut, String(result.simulation.blockNumber))
-          .catch(() => request.log.warn('Analytics quote capture unavailable'));
+        const capture = () => options.trades!.recordPreparation(result.transaction, result.quotedAmountOut, String(result.simulation.blockNumber));
+        try {
+          await capture();
+        } catch {
+          request.log.warn('Analytics quote capture unavailable');
+          // A direct QWAP transaction has no on-chain Cadinal marker. Persist its
+          // exact intent before releasing it when analytics is configured.
+          if (result.transaction.to.toLowerCase() === QWAP.router.toLowerCase()) {
+            try { await capture(); }
+            catch { return reply.code(503).send({error:'PREPARATION_UNAVAILABLE'}); }
+          }
+        }
       }
       return result;
     }
